@@ -1,4 +1,4 @@
-"""Lo común a los motores de Whisper: tipos, protocolos y utilidades."""
+"""Lo común a los dos motores de Whisper: tipos, protocolos y utilidades."""
 
 import re
 from dataclasses import dataclass
@@ -34,6 +34,15 @@ class WhisperSegment:
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class WhisperWord:
+    """Palabra ya definitiva. Los tiempos son relativos al inicio de la sesión."""
+
+    start_seconds: float
+    end_seconds: float
+    text: str  # incluye el espacio inicial, tal como lo escribe Whisper
+
+
 class TranscriberInfo(Protocol):
     """Lo que el resto de la app necesita saber del motor, sea cual sea."""
 
@@ -46,3 +55,19 @@ class Transcriber(TranscriberInfo, Protocol):
     """Motor de la ventana (texto gris): transcribe un bloque de audio completo."""
 
     def transcribe(self, audio: np.ndarray) -> list[WhisperSegment]: ...
+
+
+class StreamingSession(Protocol):
+    """Una transcripción en curso: recibe audio y devuelve solo las palabras nuevas."""
+
+    def insert_audio(self, audio: np.ndarray) -> None: ...
+
+    def process(self, final: bool = False) -> list[WhisperWord]:
+        """final=True escribe también la última palabra (al hacer una pausa o terminar)."""
+        ...
+
+
+class StreamingTranscriber(TranscriberInfo, Protocol):
+    """Motor de AlignAtt: abre una sesión por grabación."""
+
+    def new_session(self) -> StreamingSession: ...
