@@ -13,6 +13,7 @@ from src.whisper.config import WhisperConfig
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16_000
+LOW_CONFIDENCE_LOGPROB = -1.0  # el mismo umbral que usa Whisper
 
 # Whisper escribe "..." cuando un bloque corta una frase; en una transcripción continua sobran.
 _ELLIPSIS = re.compile(r"\s*(?:\.{3}|…)\s*")
@@ -98,7 +99,13 @@ class WhisperClient:
         result: list[WhisperSegment] = []
         for segment in segments:  # es un generador: la transcripción ocurre al iterar
             text = clean_text(segment.text)
-            if not text or segment.no_speech_prob > self.no_speech_threshold:
+            # Con música de fondo no_speech_prob sube aunque el texto sea correcto: solo se
+            # descarta si además Whisper desconfía de lo que escribió.
+            is_noise = (
+                segment.no_speech_prob > self.no_speech_threshold
+                and segment.avg_logprob < LOW_CONFIDENCE_LOGPROB
+            )
+            if not text or is_noise:
                 continue
             result.append(WhisperSegment(segment.start, segment.end, text))
         return result
