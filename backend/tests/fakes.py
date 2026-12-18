@@ -2,7 +2,7 @@ import time
 
 import numpy as np
 
-from src.whisper.client import WhisperSegment
+from src.whisper.client import WhisperSegment, WhisperWord
 
 
 def detect_loud_audio(audio: np.ndarray, min_pause_seconds: float) -> list[tuple[int, int]]:
@@ -32,6 +32,43 @@ class FakeTranscriber:
         duration = len(audio) / 16_000
         self.durations.append(duration)
         return [WhisperSegment(0.0, duration, f"bloque {self.calls}")]
+
+
+class FakeSession:
+    """Sesión falsa de AlignAtt: por cada pasada con audio nuevo escribe una palabra."""
+
+    def __init__(self, transcriber: "FakeStreamingTranscriber") -> None:
+        self._transcriber = transcriber
+        self._inserted = 0.0
+        self._written = 0.0
+
+    def insert_audio(self, audio: np.ndarray) -> None:
+        self._inserted += len(audio) / 16_000
+        self._transcriber.inserted.append(len(audio) / 16_000)
+
+    def process(self, final: bool = False) -> list[WhisperWord]:
+        self._transcriber.calls += 1
+        if self._inserted <= self._written:
+            return []
+        start, self._written = self._written, self._inserted
+        return [WhisperWord(start, self._inserted, f" bloque {self._transcriber.calls}.")]
+
+
+class FakeStreamingTranscriber:
+    """Motor falso de AlignAtt, sin modelo: crea sesiones falsas."""
+
+    model_name = "fake"
+    device = "cpu"
+    language = "es"
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.sessions = 0
+        self.inserted: list[float] = []  # duración de cada trozo de audio entregado
+
+    def new_session(self) -> FakeSession:
+        self.sessions += 1
+        return FakeSession(self)
 
 
 class FakeAudioSource:
