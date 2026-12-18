@@ -5,14 +5,18 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from src.audio.sources.base import AudioSource
+from src.audio.vad import SpeechDetector, detect_speech
 from src.auth.schemas import User
 from src.exceptions import AppError
 from src.transcriptions.constants import TranscriptionStatus
 from src.transcriptions.exceptions import InvalidTranscriptionState, RecordingInProgress
-from src.transcriptions.pipeline import TranscriptionPipeline
+from src.transcriptions.pipelines import PipelineFactory
+from src.transcriptions.pipelines.base import TranscriptionPipeline
 from src.transcriptions.schemas import (
     ErrorData,
     ErrorMessage,
+    PartialData,
+    PartialMessage,
     SegmentMessage,
     StatusData,
     StatusMessage,
@@ -20,7 +24,7 @@ from src.transcriptions.schemas import (
     TranscriptionSegment,
 )
 from src.transcriptions.storage import JsonTranscriptionStore
-from src.whisper.client import Transcriber, WhisperSegment
+from src.whisper.client import TranscriberInfo, WhisperSegment
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +40,15 @@ class TranscriptionService:
     Todos sus métodos corren en el event loop; el pipeline le habla mediante call_soon_threadsafe.
     """
 
-    def __init__(self, store: JsonTranscriptionStore, chunk_seconds: float) -> None:
+    def __init__(
+        self,
+        store: JsonTranscriptionStore,
+        pipeline_factory: PipelineFactory,
+        speech_detector: SpeechDetector = detect_speech,
+    ) -> None:
         self._store = store
-        self._chunk_seconds = chunk_seconds
+        self._pipeline_factory = pipeline_factory
+        self._speech_detector = speech_detector
         self._active: Transcription | None = None
         self._pipeline: TranscriptionPipeline | None = None
         self._subscribers: dict[UUID, set[asyncio.Queue[StreamItem]]] = defaultdict(set)
@@ -64,7 +74,7 @@ class TranscriptionService:
     # --- Control de la grabación ---
 
     async def start(
-        self, user: User, source: AudioSource, transcriber: Transcriber
+        self, user: User, source: AudioSource, transcriber: TranscriberInfo
     ) -> Transcription:
         async with self._control_lock:
             if self._active is not None:
@@ -81,12 +91,15 @@ class TranscriptionService:
                 started_at=now,
             )
             loop = asyncio.get_running_loop()
-            pipeline = TranscriptionPipeline(
+            pipeline = self._pipeline_factory(
                 source=source,
                 transcriber=transcriber,
-                chunk_seconds=self._chunk_seconds,
+                speech_detector=self._speech_detector,
                 on_segments=lambda segments, processed: loop.call_soon_threadsafe(
                     self._handle_segments, transcription.id, segments, processed
+                ),
+                on_partial=lambda text: loop.call_soon_threadsafe(
+                    self._handle_partial, transcription.id, text
                 ),
                 on_error=lambda exc: loop.call_soon_threadsafe(
                     self._handle_pipeline_error, transcription.id, exc
@@ -210,6 +223,10 @@ class TranscriptionService:
             self._broadcast(transcription_id, SegmentMessage(data=stored))
         transcription.duration_seconds = round(processed_seconds, 2)
         self._run_in_background(self._save(transcription))
+
+    def _handle_partial(self, transcription_id: UUID, text: str) -> None:
+        if self._is_active(transcription_id):
+            self._broadcast(transcription_id, PartialMessage(data=PartialData(text=text)))
 
     def _handle_pipeline_error(self, transcription_id: UUID, exc: Exception) -> None:
         if not self._is_active(transcription_id):

@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,10 +14,11 @@ from src.config import settings
 from src.constants import Environment
 from src.exceptions import register_exception_handlers
 from src.transcriptions.config import transcription_settings
+from src.transcriptions.pipelines.window import WindowConfig, WindowPipeline
 from src.transcriptions.service import TranscriptionService
 from src.transcriptions.storage import JsonTranscriptionStore
-from src.whisper.client import WhisperClient
 from src.whisper.config import whisper_settings
+from src.whisper.faster import FasterWhisperClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -37,11 +39,16 @@ def validate_settings() -> None:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     validate_settings()
     # Cargar el modelo es lento y bloqueante: se hace en un hilo para no congelar el arranque.
-    app.state.transcriber = await asyncio.to_thread(WhisperClient, whisper_settings)
+    app.state.transcriber = await asyncio.to_thread(FasterWhisperClient, whisper_settings)
+    window = WindowConfig(
+        step_seconds=transcription_settings.STEP_SECONDS,
+        max_seconds=transcription_settings.MAX_WINDOW_SECONDS,
+        pause_seconds=transcription_settings.PAUSE_SECONDS,
+    )
 
     service = TranscriptionService(
         store=JsonTranscriptionStore(transcription_settings.DATA_DIR),
-        chunk_seconds=transcription_settings.CHUNK_SECONDS,
+        pipeline_factory=partial(WindowPipeline, window=window),
     )
     await service.recover_interrupted()
     app.state.transcription_service = service

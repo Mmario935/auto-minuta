@@ -43,6 +43,17 @@ class ErrorData(CustomModel):
     message: str
 
 
+class PartialData(CustomModel):
+    """Texto en curso. Cada mensaje reemplaza al anterior; lo final llega como segmento."""
+
+    text: str
+
+
+class PartialMessage(CustomModel):
+    type: Literal[StreamMessageType.PARTIAL] = StreamMessageType.PARTIAL
+    data: PartialData
+
+
 class SegmentMessage(CustomModel):
     type: Literal[StreamMessageType.SEGMENT] = StreamMessageType.SEGMENT
     data: TranscriptionSegment

@@ -72,6 +72,8 @@ def test_stream_sends_live_segments_and_closes_on_stop(sync_client: TestClient) 
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
 
+    partials = [m["data"] for m in messages if m["type"] == "partial"]
+    assert any(p["text"] for p in partials)
     segment = next(m for m in messages if m["type"] == "segment")
     assert segment["data"]["text"].startswith("bloque")
 
