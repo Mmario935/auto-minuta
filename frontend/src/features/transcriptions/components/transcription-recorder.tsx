@@ -78,7 +78,7 @@ export const TranscriptionRecorder = () => {
 
       {error && <Alert onDismiss={actionError ? () => setActionError(null) : undefined}>{error}</Alert>}
 
-      <TranscriptPanel segments={stream.segments} status={status} />
+      <TranscriptPanel segments={stream.segments} partial={stream.partial} status={status} />
 
       {config.data && (
         <p className="text-xs text-slate-400">

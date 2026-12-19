@@ -7,10 +7,11 @@ const STICK_TO_BOTTOM_THRESHOLD_PX = 48
 
 type TranscriptPanelProps = {
   segments: TranscriptionSegment[]
+  partial: string
   status: TranscriptionStatus | null
 }
 
-export const TranscriptPanel = ({ segments, status }: TranscriptPanelProps) => {
+export const TranscriptPanel = ({ segments, partial, status }: TranscriptPanelProps) => {
   const containerRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
 
@@ -18,7 +19,7 @@ export const TranscriptPanel = ({ segments, status }: TranscriptPanelProps) => {
   useEffect(() => {
     const container = containerRef.current
     if (container && stickToBottom.current) container.scrollTop = container.scrollHeight
-  }, [segments.length])
+  }, [segments.length, partial])
 
   const handleScroll = () => {
     const container = containerRef.current
@@ -35,7 +36,7 @@ export const TranscriptPanel = ({ segments, status }: TranscriptPanelProps) => {
       aria-live="polite"
       className="min-h-64 flex-1 overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
     >
-      {segments.length === 0 ? (
+      {segments.length === 0 && !partial ? (
         <p className="text-sm text-slate-400">
           {status === 'recording'
             ? 'Escuchando… el texto aparece cada pocos segundos.'
@@ -50,10 +51,16 @@ export const TranscriptPanel = ({ segments, status }: TranscriptPanelProps) => {
               <span className="shrink-0 pt-0.5 font-mono text-xs text-slate-400">
                 {formatTimestamp(segment.start_seconds)}
               </span>
-              <span>{segment.text}</span>
+              <span className="text-slate-400">{segment.text}</span>
             </li>
           ))}
-          {status === 'recording' && (
+          {partial && (
+            <li className="flex gap-3 leading-relaxed" aria-live="off">
+              <span className="shrink-0 pt-0.5 font-mono text-xs text-slate-400">ahora</span>
+              <span className="text-slate-400">{partial}</span>
+            </li>
+          )}
+          {status === 'recording' && !partial && (
             <li className="flex items-center gap-2 text-sm text-slate-400" aria-hidden>
               <span className="size-2 animate-pulse rounded-full bg-red-500" />
               Escuchando…

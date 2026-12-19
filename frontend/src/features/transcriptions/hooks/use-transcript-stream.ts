@@ -9,6 +9,7 @@ const MAX_RECONNECT_ATTEMPTS = 5
 
 type StreamState = {
   segments: TranscriptionSegment[]
+  partial: string
   status: TranscriptionStatus | null
   error: string | null
   isConnected: boolean
@@ -21,7 +22,13 @@ type Action =
   | { type: 'message'; message: StreamMessage }
   | { type: 'connection-lost' }
 
-const initialState: StreamState = { segments: [], status: null, error: null, isConnected: false }
+const initialState: StreamState = {
+  segments: [],
+  partial: '',
+  status: null,
+  error: null,
+  isConnected: false,
+}
 
 const reducer = (state: StreamState, action: Action): StreamState => {
   switch (action.type) {
@@ -38,8 +45,9 @@ const reducer = (state: StreamState, action: Action): StreamState => {
       if (message.type === 'segment') {
         // Al reconectar, el servidor reenvía todos los segmentos: se evitan duplicados por id.
         if (state.segments.some((segment) => segment.id === message.data.id)) return state
-        return { ...state, segments: [...state.segments, message.data] }
+        return { ...state, segments: [...state.segments, message.data], partial: '' }
       }
+      if (message.type === 'partial') return { ...state, partial: message.data.text }
       if (message.type === 'status') return { ...state, status: message.data.status }
       return { ...state, error: message.data.message }
     }
