@@ -5,6 +5,7 @@ from fastapi import APIRouter, Response, status
 from src.auth import service
 from src.auth.config import auth_settings
 from src.auth.constants import SESSION_COOKIE
+from src.auth.dependencies import CurrentUser
 from src.auth.schemas import Credentials, User
 from src.auth.utils import create_session_token
 from src.config import settings
@@ -51,3 +52,8 @@ async def login(credentials: Credentials, response: Response, db: DbSession) -> 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="Cerrar sesión")
 async def logout(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE)
+
+
+@router.get("/me", summary="Usuario con la sesión iniciada", responses=UNAUTHORIZED)
+async def get_me(user: CurrentUser) -> User:
+    return user

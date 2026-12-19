@@ -10,7 +10,8 @@ class Config(BaseSettings):
     ENVIRONMENT: Environment = Environment.LOCAL
     HOST: str = "127.0.0.1"
     PORT: int = 8000
-    CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    # Mismo host que la API (127.0.0.1, no localhost): si no, el navegador no envía la cookie.
+    CORS_ORIGINS: list[str] = ["http://127.0.0.1:5173"]
 
     DATABASE_URL: PostgresDsn
 

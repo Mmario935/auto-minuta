@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import Depends, WebSocketException, status
 from starlette.requests import HTTPConnection
 
-from src.auth.dependencies import CurrentUser
+from src.auth.dependencies import CurrentUser, CurrentUserWs
 from src.transcriptions.exceptions import TranscriptionNotFound
 from src.transcriptions.schemas import Transcription
 from src.transcriptions.service import TranscriptionService
@@ -28,7 +28,7 @@ async def valid_owned_transcription(
 
 
 async def valid_owned_transcription_ws(
-    transcription_id: UUID, user: CurrentUser, service: TranscriptionServiceDep
+    transcription_id: UUID, user: CurrentUserWs, service: TranscriptionServiceDep
 ) -> Transcription:
     """Igual que valid_owned_transcription, pero cierra el WebSocket en vez de responder 404."""
     try:

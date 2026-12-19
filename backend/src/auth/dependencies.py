@@ -1,33 +1,40 @@
 from typing import Annotated
 
-from fastapi import Depends
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
+from fastapi import Depends, WebSocketException, status
+from starlette.requests import HTTPConnection
 
-from src.auth.constants import LOCAL_USERNAME
+from src.auth.constants import SESSION_COOKIE
+from src.auth.exceptions import NotAuthenticated
 from src.auth.models import AppUser
 from src.auth.schemas import User
+from src.auth.utils import read_session_token
 from src.database import DbSession
 
 
-async def get_current_user(db: DbSession) -> User:
-    """Usuario que hace la petición.
+async def get_current_user(connection: HTTPConnection, db: DbSession) -> User:
+    """Usuario que hace la petición, según la cookie de sesión. Si no hay sesión válida, 401.
 
-    Mientras no haya login, siempre es el usuario local (se crea la primera vez). Cuando se
-    implemente la autenticación, solo cambia esta función (validar el JWT de la cookie) y todas
-    las rutas quedan protegidas.
+    Al migrar a un proveedor externo solo cambia esta función (validar el JWT de ellos) y todas
+    las rutas siguen protegidas.
     """
-    query = select(AppUser).where(AppUser.username == LOCAL_USERNAME)
+    user_id = read_session_token(connection.cookies.get(SESSION_COOKIE, ""))
+    if user_id is None:
+        raise NotAuthenticated()
     # El bloque devuelve la conexión al terminar: un WebSocket puede durar toda la grabación.
     async with db.begin():
-        user = await db.scalar(query)
-        if user is None:
-            # Dos peticiones simultáneas pueden intentar crearlo: gana una y la otra lo lee.
-            await db.execute(
-                insert(AppUser).values(username=LOCAL_USERNAME).on_conflict_do_nothing()
-            )
-            user = (await db.scalars(query)).one()
+        user = await db.get(AppUser, user_id)
+    if user is None:  # la sesión sigue vigente, pero el usuario fue eliminado
+        raise NotAuthenticated()
     return User(id=user.id, username=user.username)
 
 
+async def get_current_user_ws(connection: HTTPConnection, db: DbSession) -> User:
+    """Igual que get_current_user, pero cierra el WebSocket en vez de responder 401."""
+    try:
+        return await get_current_user(connection, db)
+    except NotAuthenticated as exc:
+        raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION) from exc
+
+
 CurrentUser = Annotated[User, Depends(get_current_user)]
+CurrentUserWs = Annotated[User, Depends(get_current_user_ws)]
