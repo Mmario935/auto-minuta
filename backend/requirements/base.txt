@@ -5,6 +5,8 @@ pydantic-settings==2.16.4
 sqlalchemy[asyncio]==2.1.10
 asyncpg==0.32.0
 alembic==1.20.1
+pyjwt==2.15.1
+argon2-cffi==25.1.0
 faster-whisper==1.2.1
 ctranslate2==4.9.2
 numpy==2.5.5
