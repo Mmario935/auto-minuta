@@ -36,8 +36,8 @@ usuarios y login, resúmenes y chat con un LLM, Electron, soporte para Firefox.
 | Captura de audio | Fuente intercambiable (`AudioSource`). V1: `LocalAudioSource` con `soundcard` | Permite agregar el modo `browser` y Electron sin reescribir el pipeline |
 | Formato de audio interno | PCM float32, mono, 16 kHz | Lo que espera Whisper |
 | Tiempo real | Buffer de ~5 s → transcribir → enviar segmentos por WebSocket | Whisper no hace streaming nativo |
-| Persistencia V1 | Un `.json` por transcripción en `backend/data/transcriptions/` | Misma forma que las futuras tablas; cambio a BD aislado en `service.py` |
-| Exportación | `.md` generado desde el JSON | Legible, y sirve para los futuros resúmenes |
+| Persistencia | PostgreSQL con SQLAlchemy 2 async y Alembic (la V1 usaba un `.json` por transcripción) | Datos relacionales, búsqueda de texto en español y `pgvector` para el futuro chat. Electron usará el mismo servidor que la web |
+| Exportación | `.md` generado al descargar | Legible, y sirve para los futuros resúmenes |
 | Modo de captura | `AUDIO_CAPTURE_MODE=local\|browser` en el `.env` del backend; el front lo consulta en `GET /config` | Una sola fuente de verdad, explícita |
 | Guía de backend | `fastapi-best-practices` (en `Proyectos/fastapi-best-practices`) | Estructura por dominio |
 | Guía de frontend | `bulletproof-react` (en `Proyectos/bulletproof-react`), versión liviana | Estructura por feature |
@@ -87,15 +87,17 @@ backend/
 │   │   ├── router.py             # endpoints REST + WebSocket
 │   │   ├── schemas.py            # Transcription, TranscriptionSegment, respuestas, mensajes WS
 │   │   ├── service.py            # lógica de negocio: grabación activa, estados, mensajes en vivo
-│   │   ├── storage.py            # dónde se guardan los datos (hoy JSON; al migrar a BD se reemplaza)
+│   │   ├── models.py             # tablas transcription y transcription_segment
+│   │   ├── storage.py            # consultas a Postgres: crear, guardar, obtener, listar
 │   │   ├── pipeline.py           # motor en vivo: AudioSource → buffer → Whisper → segmentos
 │   │   ├── dependencies.py       # valid_transcription_id, valid_owned_transcription
 │   │   ├── constants.py          # TranscriptionStatus (StrEnum): recording / paused / stopped
-│   │   ├── config.py             # CHUNK_SECONDS, DATA_DIR
+│   │   ├── config.py             # mecanismo, pausas y tamaños de ventana
 │   │   ├── exceptions.py         # TranscriptionNotFound, InvalidTranscriptionState, RecordingInProgress
 │   │   └── utils.py              # find_quiet_cut (corte en pausas), to_markdown, export_filename
 │   ├── auth/
-│   │   ├── constants.py          # LOCAL_USER_ID
+│   │   ├── constants.py          # LOCAL_USERNAME
+│   │   ├── models.py             # tablas app_user y auth_credential
 │   │   ├── dependencies.py       # get_current_user → hoy siempre el usuario "local"
 │   │   └── schemas.py            # User
 │   ├── api.py                    # APIRouter("/api/v1") que monta todos los routers
@@ -105,7 +107,8 @@ backend/
 │   ├── config.py                 # Config global: ENVIRONMENT, HOST, PORT, CORS_ORIGINS
 │   ├── constants.py              # Environment (StrEnum)
 │   ├── exceptions.py             # excepciones base + handlers (mensajes limpios)
-│   ├── models.py                 # CustomModel (base Pydantic, fechas con zona horaria)
+│   ├── database.py               # motor, sesiones y get_db
+│   ├── models.py                 # Base (tablas) y CustomModel (Pydantic, fechas con zona horaria)
 │   └── main.py                   # crea la app, lifespan (carga Whisper), CORS, monta api.py
 ├── tests/
 │   ├── conftest.py               # cliente async (httpx + ASGITransport), fakes por dependency_overrides
@@ -114,7 +117,8 @@ backend/
 ├── scripts/
 │   ├── record_sample.py          # graba 10 s con LocalAudioSource a un .wav (verificar captura)
 │   └── transcribe_file.py        # transcribe un .wav con WhisperClient (verificar Whisper)
-├── data/                         # en .gitignore
+├── alembic/                      # migraciones
+├── alembic.ini
 ├── requirements/
 │   ├── base.txt                  # fastapi, uvicorn[standard], pydantic-settings, faster-whisper, soundcard, numpy
 │   └── dev.txt                   # -r base.txt, pytest, pytest-asyncio, httpx, ruff
@@ -122,8 +126,7 @@ backend/
 └── pyproject.toml                # configuración de ruff y pytest
 ```
 
-Para más adelante (no se crean ahora): `src/database.py`, `src/*/models.py` (SQLAlchemy 2.0 async),
-`alembic/`, `src/auth/{router,service,config}.py`, `src/llm/client.py`, `src/summaries/`, `src/chat/`.
+Para más adelante (no se crean ahora): `src/auth/{router,service,config}.py`, `src/llm/client.py`, `src/summaries/`, `src/chat/`.
 
 ### 3.2 Frontend (`bulletproof-react`: por feature, versión liviana)
 
@@ -204,12 +207,22 @@ recupere si se recarga la página.
 
 ## 5. Modelo de datos
 
-Ya con la forma de las futuras tablas (singular, `snake_case`, sufijo `_at`):
+Tablas en singular, `snake_case` y con sufijo `_at` en las fechas. Todas las claves foráneas borran
+en cascada.
 
 ```
+app_user                         # "user" es palabra reservada en Postgres
+  id              UUID
+  username        str            # único
+  created_at      datetime (UTC)
+
+auth_credential                  # login propio: se elimina al migrar a Auth0 o Cognito
+  user_id         UUID → app_user
+  password_hash   str
+
 transcription
   id              UUID
-  user_id         str            # "local" en V1
+  user_id         UUID → app_user
   title           str            # "Reunión 11-12-2026 10:30"
   status          recording | paused | stopped
   language        str            # "es"
@@ -220,15 +233,18 @@ transcription
 
 transcription_segment
   id               UUID
-  transcription_id UUID
+  transcription_id UUID → transcription
+  position         int           # orden dentro de la transcripción
   start_seconds    float
   end_seconds      float
   text             str
 ```
 
-En V1 se guarda como `data/transcriptions/{id}.json` (la transcripción con su lista `segments`).
-La escritura es **atómica**: se escribe a un `.tmp` y se renombra, para no corromper el archivo
-si el proceso se corta.
+Durante la grabación, cada guardado inserta solo los segmentos que la base aún no tiene. Si uno
+falla, el siguiente incluye lo pendiente.
+
+Para los resúmenes se agregará `summary` (`id`, `transcription_id`, `status`, `content`, `model`,
+`created_at`), con varios resúmenes posibles por transcripción.
 
 ### Exportación Markdown
 ```markdown
@@ -281,6 +297,9 @@ HOST=127.0.0.1                    # NUNCA 0.0.0.0 en local: expondría el micró
 PORT=8000
 CORS_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
 
+# --- Base de datos ---
+DATABASE_URL=postgresql+asyncpg://auto_minuta:auto_minuta@127.0.0.1:5432/auto_minuta
+
 # --- Audio ---
 AUDIO_CAPTURE_MODE=local          # local | browser (browser aún no implementado)
 AUDIO_OUTPUT_DEVICE=              # vacío = salida predeterminada de Windows
@@ -294,7 +313,6 @@ WHISPER_LANGUAGE=es
 
 # --- Transcripciones ---
 TRANSCRIPTION_CHUNK_SECONDS=5
-TRANSCRIPTION_DATA_DIR=data/transcriptions
 ```
 
 `frontend/.env.example`:
@@ -319,7 +337,7 @@ Validación al arrancar: si `ENVIRONMENT=production` y `AUDIO_CAPTURE_MODE=local
 - [x] `/docs` y `/openapi.json` solo con `ENVIRONMENT` en `local` o `staging`.
 - [x] Respuestas de error limpias: sin trazas ni rutas internas.
 - [x] IDs UUID y validación de pertenencia (`valid_owned_transcription`).
-- [x] `data/` en `.gitignore`; las transcripciones nunca salen del PC.
+- [x] PostgreSQL escuchando solo en `127.0.0.1`; las transcripciones nunca salen del PC.
 - [x] Indicador visible de "Grabando" en la interfaz.
 - [x] Dependencias con versión fijada en `requirements/*.txt` y `package-lock.json`.
 
@@ -422,7 +440,7 @@ y el JSON y el `.md` quedan correctos. Los tests pasan.
    1,5 s de cada bloque. Mejora posible: usar el VAD de Silero para detectar las pausas.
 2. **Selector de modelo** en la interfaz (`GET /config` ya expone el modelo actual).
 3. **Página de historial** (`app/routes/history.tsx`) usando `GET /transcriptions`.
-4. **Base de datos:** SQLAlchemy 2.0 async + Alembic. Cambian solo `service.py`, `database.py` y `*/models.py`.
+4. ~~**Base de datos**~~: hecho. PostgreSQL + SQLAlchemy async + Alembic (ver §5).
 5. **Usuarios y login:** dominio `auth` completo (JWT con PyJWT, argon2). `get_current_user` deja de
    devolver el usuario fijo.
 6. **LLM local (Ollama):** dominios `llm/`, `summaries/` y `chat/` (resumen y preguntas sobre la transcripción).
@@ -463,7 +481,8 @@ Fases 0 a 6 implementadas y verificadas. De la Fase 7 falta solo la prueba con u
   - Se eliminan los "..." que Whisper agrega cuando un bloque corta una frase.
 - **Desviaciones respecto del plan original:**
   - `transcriptions/storage.py` separa *dónde* se guardan los datos de la lógica de negocio
-    (`service.py`). Al migrar a BD, se reemplaza `storage.py`.
+    (`service.py`). Abre sus propias sesiones en vez de usar `get_db`, porque durante una
+    grabación se guarda en segundo plano, fuera de cualquier petición.
   - `GET /config` vive en `src/router.py` (es global, no de un dominio).
   - `oxlint` en lugar de ESLint (ver §3.2).
   - El front usa `get-transcriptions.ts` (lista) en vez de `get-transcription.ts`, para retomar
