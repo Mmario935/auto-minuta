@@ -22,11 +22,19 @@ warnings.filterwarnings("ignore", category=sc.SoundcardRuntimeWarning)
 MAX_LOOPBACK_LEAD = 4
 
 
-class LocalAudioSource(AudioSource):
-    """Graba en este PC el audio del sistema (loopback de Windows) y el micrófono, y los mezcla.
+def _next_block(blocks: queue.Queue[np.ndarray], timeout: float) -> np.ndarray | None:
+    try:
+        return blocks.get(timeout=timeout) if timeout > 0 else blocks.get_nowait()
+    except queue.Empty:
+        return None
 
-    El micrófono marca el ritmo: produce bloques continuos. El loopback de Windows deja de
-    entregar muestras cuando nada suena, así que si no hay bloque de loopback se usa silencio.
+
+class LocalAudioSource(AudioSource):
+    """Graba en este PC el audio del sistema (loopback) y, si está activado, el micrófono.
+
+    Solo con el sistema, sus bloques se entregan tal cual: soundcard rellena con ceros cuando
+    nada suena, así que el ritmo se mantiene. Con micrófono se mezclan ambos y él marca el
+    ritmo: si en ese momento no hay bloque del sistema, se usa silencio.
     """
 
     def __init__(self, config: AudioConfig) -> None:
@@ -40,43 +48,45 @@ class LocalAudioSource(AudioSource):
 
     def start(self) -> None:
         loopback, microphone = self._resolve_devices()
-        logger.info("Capturando sistema: '%s' + micrófono: '%s'", loopback.name, microphone.name)
+        logger.info(
+            "Capturando sistema: '%s' | micrófono: '%s'",
+            loopback.name,
+            microphone.name if microphone else "apagado",
+        )
 
         self._stop_event.clear()
         self._error = None
         self._threads = [
             threading.Thread(
-                target=self._record, args=(microphone, self._mic_queue), name="mic", daemon=True
-            ),
-            threading.Thread(
                 target=self._record,
                 args=(loopback, self._loopback_queue),
                 name="loopback",
                 daemon=True,
-            ),
+            )
         ]
+        if microphone is not None:
+            self._threads.append(
+                threading.Thread(
+                    target=self._record, args=(microphone, self._mic_queue), name="mic", daemon=True
+                )
+            )
         for thread in self._threads:
             thread.start()
 
     def read(self, timeout: float) -> np.ndarray | None:
         if self._error is not None:
             raise AudioCaptureError() from self._error
-        try:
-            mic_block = (
-                self._mic_queue.get(timeout=timeout)
-                if timeout > 0
-                else self._mic_queue.get_nowait()
-            )
-        except queue.Empty:
-            return None
+        if not self._config.CAPTURE_MICROPHONE:
+            return _next_block(self._loopback_queue, timeout)
 
+        mic_block = _next_block(self._mic_queue, timeout)
+        if mic_block is None:
+            return None
         while self._loopback_queue.qsize() > self._mic_queue.qsize() + MAX_LOOPBACK_LEAD:
             self._loopback_queue.get_nowait()
-        try:
-            loopback_block = self._loopback_queue.get_nowait()
-        except queue.Empty:
+        loopback_block = _next_block(self._loopback_queue, timeout=0)
+        if loopback_block is None:
             loopback_block = np.zeros_like(mic_block)
-
         return mix(mic_block, loopback_block)
 
     def stop(self) -> None:
@@ -93,11 +103,13 @@ class LocalAudioSource(AudioSource):
                 if self._config.OUTPUT_DEVICE
                 else sc.default_speaker()
             )
-            microphone = (
-                sc.get_microphone(self._config.INPUT_DEVICE)
-                if self._config.INPUT_DEVICE
-                else sc.default_microphone()
-            )
+            microphone = None
+            if self._config.CAPTURE_MICROPHONE:
+                microphone = (
+                    sc.get_microphone(self._config.INPUT_DEVICE)
+                    if self._config.INPUT_DEVICE
+                    else sc.default_microphone()
+                )
             loopback = sc.get_microphone(id=str(speaker.name), include_loopback=True)
         except (IndexError, RuntimeError) as exc:
             raise AudioDeviceNotFound() from exc
@@ -105,7 +117,10 @@ class LocalAudioSource(AudioSource):
 
     def _record(self, device, target: queue.Queue[np.ndarray]) -> None:
         try:
-            with device.recorder(samplerate=SAMPLE_RATE, channels=1) as recorder:
+            # Un búfer de un bloque completo reduce los microcortes cuando la CPU está ocupada.
+            with device.recorder(
+                samplerate=SAMPLE_RATE, channels=1, blocksize=self._block_frames
+            ) as recorder:
                 while not self._stop_event.is_set():
                     target.put(to_mono(recorder.record(numframes=self._block_frames)))
         except Exception as exc:

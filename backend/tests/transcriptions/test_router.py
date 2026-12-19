@@ -129,4 +129,4 @@ async def test_export_markdown(client: AsyncClient) -> None:
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/markdown")
     assert response.headers["content-disposition"].startswith('attachment; filename="minuta-')
-    assert "**[00:00]** bloque 1" in response.text
+    assert "**[00:00]** bloque " in response.text

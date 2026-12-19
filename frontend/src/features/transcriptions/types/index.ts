@@ -33,5 +33,6 @@ export type AppConfig = {
 /** Mensajes que envía el backend por el WebSocket. */
 export type StreamMessage =
   | { type: 'segment'; data: TranscriptionSegment }
+  | { type: 'partial'; data: { text: string } }
   | { type: 'status'; data: { status: TranscriptionStatus } }
   | { type: 'error'; data: { code: string; message: string } }

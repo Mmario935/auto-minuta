@@ -11,6 +11,9 @@ class AudioConfig(BaseSettings):
     # Nombre (o parte del nombre) del dispositivo. None = el predeterminado de Windows.
     OUTPUT_DEVICE: str | None = None
     INPUT_DEVICE: str | None = None
+    # Apagado por ahora: con parlantes, el micrófono vuelve a captar lo que suena en el PC y se
+    # mezcla con eco. Volverá como una pista separada, al distinguir quién habla.
+    CAPTURE_MICROPHONE: bool = False
     BLOCK_SECONDS: float = 0.5
 
     @field_validator("OUTPUT_DEVICE", "INPUT_DEVICE", mode="before")

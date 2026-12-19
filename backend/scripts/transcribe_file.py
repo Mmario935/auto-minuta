@@ -9,8 +9,9 @@ import wave
 
 import numpy as np
 
-from src.whisper.client import SAMPLE_RATE, WhisperClient
+from src.whisper.client import SAMPLE_RATE
 from src.whisper.config import whisper_settings
+from src.whisper.faster import FasterWhisperClient
 
 
 def read_wav(path: str) -> np.ndarray:
@@ -36,7 +37,7 @@ def main() -> None:
         sys.exit("Uso: python -m scripts.transcribe_file <archivo .wav>")
 
     audio = read_wav(sys.argv[1])
-    client = WhisperClient(whisper_settings)
+    client = FasterWhisperClient(whisper_settings)
 
     started = time.perf_counter()
     segments = client.transcribe(audio)
