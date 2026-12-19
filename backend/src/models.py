@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, field_serializer
-from sqlalchemy import DateTime, MetaData
+from sqlalchemy import DateTime, MetaData, Text
 from sqlalchemy.orm import DeclarativeBase
 
 POSTGRES_INDEXES_NAMING_CONVENTION = {
@@ -18,7 +18,7 @@ class Base(DeclarativeBase):
     """Base de las tablas. Todas las fechas se guardan con zona horaria."""
 
     metadata = MetaData(naming_convention=POSTGRES_INDEXES_NAMING_CONVENTION)
-    type_annotation_map = {datetime: DateTime(timezone=True)}
+    type_annotation_map = {datetime: DateTime(timezone=True), str: Text}
 
 
 class CustomModel(BaseModel):
