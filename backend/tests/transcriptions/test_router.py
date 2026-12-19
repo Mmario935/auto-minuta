@@ -5,6 +5,7 @@ import pytest
 from httpx import AsyncClient
 
 from src.transcriptions.storage import TranscriptionStore
+from tests.conftest import CREDENTIALS
 from tests.fakes import FakeAudioSource
 
 BASE = "/api/v1/transcriptions"
@@ -105,6 +106,46 @@ async def test_unknown_transcription_returns_404(client: AsyncClient) -> None:
         "code": "TRANSCRIPTION_NOT_FOUND",
         "message": "La transcripción no existe.",
     }
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", ""),
+        ("GET", ""),
+        ("GET", "/{id}"),
+        ("POST", "/{id}/pause"),
+        ("POST", "/{id}/resume"),
+        ("POST", "/{id}/stop"),
+        ("GET", "/{id}/export"),
+    ],
+)
+async def test_every_route_requires_session(
+    anonymous_client: AsyncClient, method: str, path: str
+) -> None:
+    response = await anonymous_client.request(method, BASE + path.format(id=uuid4()))
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "NOT_AUTHENTICATED"
+
+
+async def test_users_cannot_access_each_others_transcriptions(
+    client: AsyncClient, anonymous_client: AsyncClient
+) -> None:
+    transcription_id = await _record(client)
+    other = anonymous_client
+    await other.post("/api/v1/auth/register", json=CREDENTIALS | {"username": "beto"})
+
+    # También mientras se graba: en ese momento la transcripción está en memoria.
+    assert (await other.get(BASE)).json() == []
+    assert (await other.get(f"{BASE}/{transcription_id}")).status_code == 404
+    assert (await other.post(f"{BASE}/{transcription_id}/stop")).status_code == 404
+    assert (await other.get(f"{BASE}/{transcription_id}/export")).status_code == 404
+
+    stopped = await client.post(f"{BASE}/{transcription_id}/stop")
+    assert stopped.status_code == 200
+    assert (await other.get(BASE)).json() == []
+    assert (await other.get(f"{BASE}/{transcription_id}")).status_code == 404
 
 
 async def test_invalid_id_is_rejected(client: AsyncClient) -> None:

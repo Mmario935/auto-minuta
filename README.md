@@ -42,6 +42,9 @@ python -m venv .venv
 
 .venv\Scripts\python -m pip install -r requirements\dev.txt
 copy .env.example .env
+
+# Genera una clave y pégala en AUTH_JWT_SECRET, dentro de .env
+.venv\Scripts\python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
 ### Base de datos
@@ -80,7 +83,8 @@ cd frontend
 npm run dev
 ```
 
-Abre <http://127.0.0.1:5173> en Chrome y presiona **Grabar**.
+Abre <http://127.0.0.1:5173> en Chrome, crea una cuenta y presiona **Grabar**. Usa siempre
+`127.0.0.1` y no `localhost`: son sitios distintos para el navegador y no enviaría la sesión.
 
 - El backend tarda unos segundos en arrancar porque carga el modelo de Whisper. Al arrancar, el
   log indica el dispositivo (`cpu` o `cuda`) y el mecanismo de transcripción.
@@ -88,6 +92,9 @@ Abre <http://127.0.0.1:5173> en Chrome y presiona **Grabar**.
 - El texto aparece en gris mientras se habla y se guarda al terminar cada frase. **Pausar**
   detiene la captura; **Finalizar** transcribe lo pendiente y habilita **Descargar .md**.
 - Si recargas la página en medio de una grabación, la interfaz la retoma.
+- Cada usuario ve solo sus transcripciones. La sesión dura 7 días.
+- Solo puede haber una grabación a la vez en todo el servidor. Si cierras sesión mientras grabas,
+  **la grabación sigue**: vuelve a entrar para finalizarla.
 
 La documentación interactiva de la API está en <http://127.0.0.1:8000/docs> (solo con
 `ENVIRONMENT=local` o `staging`).
@@ -122,6 +129,8 @@ valor por defecto. Con GPU, `alignatt` todavía no está medido.
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `DATABASE_URL` | (obligatoria) | Conexión a PostgreSQL. El valor de `.env.example` coincide con `docker-compose.yml` |
+| `AUTH_JWT_SECRET` | (obligatoria) | Firma las sesiones. Mínimo 32 caracteres. Si la cambias, todos deben volver a entrar |
+| `AUTH_SESSION_DAYS` | `7` | Cuánto dura la sesión |
 | `TRANSCRIPTION_MECHANISM` | `window` | `window`, `alignatt` o `auto` (ver [Transcripción en vivo](#transcripción-en-vivo)) |
 | `TRANSCRIPTION_STEP_SECONDS` | (vacío) | Cada cuánto se procesa el audio nuevo. Vacío = 2 s en `window`, 1 s en `alignatt` |
 | `TRANSCRIPTION_PAUSE_SECONDS` | `0.5` | Pausa que da por terminada una frase |
@@ -207,7 +216,8 @@ descripción en español. Ver [docs/PLAN.md §12](docs/PLAN.md#12-convención-de
 | No se transcribe lo que suena en el PC | La llamada suena por otro dispositivo: configura `AUDIO_OUTPUT_DEVICE` |
 | El backend no arranca: `ConnectionRefusedError` | PostgreSQL está apagado. Abre Docker Desktop y ejecuta `docker compose up -d` |
 | El backend no arranca: `relation "..." does not exist` | Faltan migraciones: `.venv\Scripts\alembic upgrade head` |
-| "No se pudo conectar con el servidor" | El backend no está corriendo o sigue cargando el modelo |
+| El backend no arranca: error en `JWT_SECRET` | Falta `AUTH_JWT_SECRET`, o es muy corta, en `backend/.env` (ver [Instalación](#backend)) |
+| "No se pudo conectar con el servidor" | El backend no está corriendo, sigue cargando el modelo o abriste `localhost` en vez de `127.0.0.1` |
 
 ## Privacidad y consentimiento
 

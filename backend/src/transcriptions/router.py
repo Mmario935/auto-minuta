@@ -24,7 +24,8 @@ from src.transcriptions.service import StreamItem
 from src.transcriptions.utils import export_filename, to_markdown
 from src.whisper.dependencies import TranscriberDep
 
-router = APIRouter()
+# Todas las rutas REST exigen sesión (CurrentUser).
+router = APIRouter(responses={status.HTTP_401_UNAUTHORIZED: {"model": ErrorResponse}})
 
 NOT_FOUND = {status.HTTP_404_NOT_FOUND: {"model": ErrorResponse}}
 CONFLICT = {status.HTTP_409_CONFLICT: {"model": ErrorResponse}}

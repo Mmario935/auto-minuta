@@ -22,7 +22,8 @@ from src.transcriptions.storage import TranscriptionStore
 from src.whisper.dependencies import get_transcriber
 from tests.fakes import FakeAudioSource, FakeTranscriber, detect_loud_audio
 
-ALLOWED_ORIGIN = "http://localhost:5173"
+ALLOWED_ORIGIN = "http://127.0.0.1:5173"
+CREDENTIALS = {"username": "ana", "password": "contraseña-segura"}
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 # Los tests usan su propia base, en el mismo servidor: nunca tocan los datos de la app.
@@ -100,7 +101,16 @@ def _override_dependencies(
 
 
 @pytest.fixture
-async def client(_override_dependencies: None) -> AsyncIterator[AsyncClient]:
+async def anonymous_client(_override_dependencies: None) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+
+@pytest.fixture
+async def client(_override_dependencies: None) -> AsyncIterator[AsyncClient]:
+    """Cliente con la sesión iniciada."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        await ac.post("/api/v1/auth/register", json=CREDENTIALS)
         yield ac

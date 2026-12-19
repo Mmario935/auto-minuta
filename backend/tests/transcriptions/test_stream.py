@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from src.main import app
-from tests.conftest import ALLOWED_ORIGIN
+from tests.conftest import ALLOWED_ORIGIN, CREDENTIALS
 
 BASE = "/api/v1/transcriptions"
 
@@ -25,6 +25,7 @@ def sync_client(
     # igual que el servidor real (si no, el pipeline quedaría hablándole a un loop cerrado).
     monkeypatch.setattr(app.router, "lifespan_context", _no_lifespan)
     with TestClient(app) as client:
+        client.post("/api/v1/auth/register", json=CREDENTIALS)
         yield client
 
 
@@ -44,6 +45,21 @@ def test_stream_rejects_foreign_origin(sync_client: TestClient) -> None:
         ws.receive_json()
     assert exc.value.code == 1008
     sync_client.post(f"{BASE}/{transcription_id}/stop")
+
+
+def test_stream_requires_session(sync_client: TestClient) -> None:
+    transcription_id = sync_client.post(BASE).json()["id"]
+    sync_client.post(f"{BASE}/{transcription_id}/stop")
+    sync_client.cookies.clear()
+
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        sync_client.websocket_connect(
+            _stream_url(transcription_id), headers={"origin": ALLOWED_ORIGIN}
+        ) as ws,
+    ):
+        ws.receive_json()
+    assert exc.value.code == 1008
 
 
 def test_stream_rejects_unknown_transcription(sync_client: TestClient) -> None:
