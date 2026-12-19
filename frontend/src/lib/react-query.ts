@@ -8,6 +8,9 @@ const queryConfig = {
   },
 } satisfies DefaultOptions
 
+/** Usuario con la sesión iniciada (ver lib/auth.ts). */
+export const USER_QUERY_KEY = ['user'] as const
+
 export const queryClient = new QueryClient({ defaultOptions: queryConfig })
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
