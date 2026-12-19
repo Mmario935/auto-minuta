@@ -100,6 +100,13 @@ def _override_dependencies(
 
 
 @pytest.fixture
+async def anonymous_client(_override_dependencies: None) -> AsyncIterator[AsyncClient]:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+
+@pytest.fixture
 async def client(_override_dependencies: None) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
