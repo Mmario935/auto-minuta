@@ -1,8 +1,8 @@
 # auto-minuta
 
 Transcribe en tiempo real tus llamadas (Teams, Meet, Zoom, llamadas desde el PC): graba lo que
-suena en el computador **y** tu micrófono, lo transcribe localmente con Whisper y guarda cada
-transcripción para descargarla en Markdown.
+suena en el computador (y, si quieres, tu micrófono), lo transcribe localmente con Whisper y
+guarda cada transcripción para descargarla en Markdown.
 
 Todo corre en tu equipo: ni el audio ni el texto se envían a servicios externos.
 
@@ -10,7 +10,8 @@ Todo corre en tu equipo: ni el audio ni el texto se envían a servicios externos
 
 ## Stack
 
-- **Backend:** Python 3.13 · FastAPI · faster-whisper · soundcard (loopback de Windows)
+- **Backend:** Python 3.13 · FastAPI · faster-whisper · WhisperLiveKit (SimulStreaming) ·
+  soundcard (loopback de Windows)
 - **Frontend:** React 19 · TypeScript · Vite · Tailwind · TanStack Query
 
 ## Requisitos
@@ -19,15 +20,24 @@ Todo corre en tu equipo: ni el audio ni el texto se envían a servicios externos
 - Python 3.12 o 3.13.
 - Node.js 20 o superior.
 - Chrome (Firefox aún no está soportado).
-- GPU NVIDIA: opcional. Sin ella, Whisper corre en la CPU.
+- GPU NVIDIA: opcional. Sin ella, Whisper corre en la CPU con el mecanismo `window`
+  (ver [Transcripción en vivo](#transcripción-en-vivo)).
 
 ## Instalación
 
 ### Backend
 
+PyTorch se instala primero, desde el índice que corresponde a tu equipo:
+
 ```powershell
 cd backend
 python -m venv .venv
+
+# Sin GPU NVIDIA:
+.venv\Scripts\python -m pip install torch==2.16.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cpu
+# Con GPU NVIDIA (CUDA 12.9):
+.venv\Scripts\python -m pip install torch==2.16.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cu129
+
 .venv\Scripts\python -m pip install -r requirements\dev.txt
 copy .env.example .env
 ```
@@ -58,55 +68,93 @@ npm run dev
 
 Abre <http://127.0.0.1:5173> en Chrome y presiona **Grabar**.
 
-- El backend tarda unos segundos en arrancar porque carga el modelo de Whisper.
+- El backend tarda unos segundos en arrancar porque carga el modelo de Whisper. Al arrancar, el
+  log indica el dispositivo (`cpu` o `cuda`) y el mecanismo de transcripción.
 - La primera vez descarga el modelo (`base`, ~150 MB).
-- El texto aparece cada ~5 segundos, con unos 4 s de atraso respecto de lo que se dice. **Pausar** libera el micrófono; **Finalizar** transcribe lo
-  pendiente y habilita **Descargar .md**.
+- El texto aparece en gris mientras se habla y se guarda al terminar cada frase. **Pausar**
+  detiene la captura; **Finalizar** transcribe lo pendiente y habilita **Descargar .md**.
 - Si recargas la página en medio de una grabación, la interfaz la retoma.
 
 La documentación interactiva de la API está en <http://127.0.0.1:8000/docs> (solo con
 `ENVIRONMENT=local` o `staging`).
 
+## Transcripción en vivo
+
+Hay dos mecanismos. Se eligen con `TRANSCRIPTION_MECHANISM` en `backend/.env`:
+
+| Mecanismo | Cómo funciona | Pensado para |
+|---|---|---|
+| `window` (por defecto) | Cada 2 s vuelve a transcribir la frase en curso, que crece hasta la próxima pausa; el texto en gris puede corregirse mientras crece. Usa faster-whisper | CPU |
+| `alignatt` | SimulStreaming (AlignAtt): Whisper escribe cada palabra una sola vez, cuando su atención indica que ya escuchó lo suficiente. Usa faster-whisper para leer el audio y PyTorch para escribir | GPU |
+| `auto` | `alignatt` si hay una GPU NVIDIA disponible; si no, `window` | — |
+
+En ambos, los silencios no pasan por Whisper (detector de voz Silero).
+
+### Mediciones
+
+Con el modelo `base` en un Ryzen 5 3500U, sin GPU, transcribiendo dos audios de prueba en
+español:
+
+| Mecanismo | Error de palabras | Atraso |
+|---|---|---|
+| `window` | ~9-12 % | ~3 s |
+| `alignatt` | ~14 % | Crece sin parar: hasta varios minutos |
+
+En CPU, `alignatt` no alcanza el tiempo real y el atraso se acumula; por eso `window` es el
+valor por defecto. Con GPU, `alignatt` todavía no está medido.
+
 ## Configuración (`backend/.env`)
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
-| `WHISPER_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`. Más grande = más preciso y más lento. En CPU, `small` no alcanza el tiempo real |
-| `WHISPER_CPU_THREADS` | `0` | Hilos de CPU para Whisper. `0` = todos |
-| `WHISPER_DEVICE` | `auto` | `auto` usa la GPU NVIDIA si existe; si no, la CPU |
-| `WHISPER_BEAM_SIZE` | `1` | `5` es algo más preciso, pero más lento |
-| `WHISPER_LANGUAGE` | `es` | Idioma de la llamada |
-| `AUDIO_OUTPUT_DEVICE` | (vacío) | Nombre o parte del nombre de la salida a capturar. Vacío = la predeterminada de Windows |
-| `AUDIO_INPUT_DEVICE` | (vacío) | Igual, para el micrófono |
-| `TRANSCRIPTION_CHUNK_SECONDS` | `5` | Cada cuánto se transcribe. Súbelo si la CPU no da abasto |
+| `TRANSCRIPTION_MECHANISM` | `window` | `window`, `alignatt` o `auto` (ver [Transcripción en vivo](#transcripción-en-vivo)) |
+| `TRANSCRIPTION_STEP_SECONDS` | (vacío) | Cada cuánto se procesa el audio nuevo. Vacío = 2 s en `window`, 1 s en `alignatt` |
+| `TRANSCRIPTION_PAUSE_SECONDS` | `0.5` | Pausa que da por terminada una frase |
+| `TRANSCRIPTION_MAX_WINDOW_SECONDS` | `15` | `window`: largo máximo de la frase que se vuelve a transcribir (5 a 28) |
+| `TRANSCRIPTION_MAX_LINE_SECONDS` | `20` | `alignatt`: sin pausas, la línea se cierra en el próximo punto |
 | `TRANSCRIPTION_DATA_DIR` | `data/transcriptions` | Dónde se guardan las transcripciones |
+| `WHISPER_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`. Más grande = más preciso y más lento. En CPU, `small` no alcanza el tiempo real |
+| `WHISPER_DEVICE` | `auto` | `auto` usa la GPU NVIDIA si existe; si no, la CPU |
+| `WHISPER_LANGUAGE` | `es` | Idioma de la llamada |
+| `WHISPER_BEAM_SIZE` | `1` | `5` es algo más preciso, pero más lento |
+| `WHISPER_COMPUTE_TYPE` | `auto` | `window`: precisión del modelo (`int8`, `float16`, ...) |
+| `WHISPER_CPU_THREADS` | `0` | `window`: hilos de CPU para Whisper. `0` = todos |
+| `WHISPER_FRAME_THRESHOLD` | `25` | `alignatt`: más alto = espera más antes de escribir cada palabra y se equivoca menos |
+| `WHISPER_AUDIO_MAX_SECONDS` | `30` | `alignatt`: audio que Whisper conserva como contexto (5 a 30) |
+| `AUDIO_OUTPUT_DEVICE` | (vacío) | Nombre o parte del nombre de la salida a capturar. Vacío = la predeterminada de Windows |
+| `AUDIO_CAPTURE_MICROPHONE` | `false` | `true` mezcla también tu micrófono. Usa audífonos para evitar eco |
+| `AUDIO_INPUT_DEVICE` | (vacío) | Igual que `AUDIO_OUTPUT_DEVICE`, para el micrófono |
 
 Si Teams usa unos audífonos distintos a la salida predeterminada de Windows, pon su nombre en
 `AUDIO_OUTPUT_DEVICE` (por ejemplo `AUDIO_OUTPUT_DEVICE=Headset`).
 
 ### Usar una GPU NVIDIA
 
-Con `WHISPER_DEVICE=auto` se detecta sola, pero faster-whisper necesita además las librerías
-de CUDA 12 y cuDNN 9. Sigue la
-[guía de GPU de faster-whisper](https://github.com/SYSTRAN/faster-whisper#gpu) para instalarlas.
+1. Instala PyTorch desde el índice `cu129` (ver [Instalación](#backend)).
+2. faster-whisper necesita además las librerías de CUDA 12 y cuDNN 9. Sigue la
+   [guía de GPU de faster-whisper](https://github.com/SYSTRAN/faster-whisper#gpu) para
+   instalarlas.
+3. Pon `TRANSCRIPTION_MECHANISM=alignatt` (o `auto`).
 
 Al arrancar, el log indica si se usa `cuda` o `cpu`. Con GPU puedes subir a `large-v3` o `turbo`.
 
 ## Dónde quedan los datos
 
 - **Transcripciones:** `backend/data/transcriptions/<id>.json` (fuera de git).
-- **Modelos de Whisper:** `%USERPROFILE%\.cache\huggingface\hub`. Para liberar espacio, borra
-  la carpeta `models--Systran--faster-whisper-*` correspondiente.
+- **Modelos de Whisper:**
+  - `window`: `%USERPROFILE%\.cache\huggingface\hub`. Para liberar espacio, borra la carpeta
+    `models--Systran--faster-whisper-*` correspondiente.
+  - `alignatt`: además usa el modelo original de OpenAI, en `%USERPROFILE%\.cache\whisper`.
 
 ## Herramientas de verificación
 
 Desde `backend/`:
 
 ```powershell
-# Graba 10 s (sistema + micrófono) a un .wav para comprobar la captura
+# Graba 10 s con la configuración de audio actual a un .wav para comprobar la captura
 .venv\Scripts\python -m scripts.record_sample 10 muestra.wav
 
-# Transcribe un .wav con la configuración actual y muestra el tiempo que tomó
+# Transcribe un .wav con faster-whisper y muestra el tiempo que tomó
 .venv\Scripts\python -m scripts.transcribe_file muestra.wav
 ```
 
@@ -133,8 +181,8 @@ descripción en español. Ver [docs/PLAN.md §12](docs/PLAN.md#12-convención-de
 | Síntoma | Solución |
 |---|---|
 | `429 Too Many Requests` al descargar el modelo | Hugging Face limita las descargas anónimas. Espera unos minutos y reintenta |
-| El texto llega en bloques grandes y atrasado | La CPU no alcanza con el modelo elegido: la app se pone al día procesando más audio de una vez. Usa `WHISPER_MODEL=base` (o `tiny`) |
-| Solo se transcribe tu voz | La llamada suena por otro dispositivo: configura `AUDIO_OUTPUT_DEVICE` |
+| El texto llega cada vez más atrasado | La CPU no alcanza con el modelo o el mecanismo elegido. Usa `TRANSCRIPTION_MECHANISM=window` y `WHISPER_MODEL=base` (o `tiny`) |
+| No se transcribe lo que suena en el PC | La llamada suena por otro dispositivo: configura `AUDIO_OUTPUT_DEVICE` |
 | "No se pudo conectar con el servidor" | El backend no está corriendo o sigue cargando el modelo |
 
 ## Privacidad y consentimiento
