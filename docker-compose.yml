@@ -1,0 +1,21 @@
+# PostgreSQL para desarrollo local. Uso: docker compose up -d
+# Las credenciales son solo para este equipo: el puerto no se expone a la red.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: auto_minuta
+      POSTGRES_PASSWORD: auto_minuta
+      POSTGRES_DB: auto_minuta
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auto_minuta -d auto_minuta"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db_data:

@@ -1,11 +1,7 @@
-from pathlib import Path
-
-from pydantic import Field, field_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.transcriptions.constants import TranscriptionMechanism
-
-BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class TranscriptionConfig(BaseSettings):
@@ -23,13 +19,6 @@ class TranscriptionConfig(BaseSettings):
     MAX_WINDOW_SECONDS: float = Field(default=15.0, ge=5, le=28)
     # alignatt: sin pausas, la línea se cierra en el próximo punto después de este tiempo.
     MAX_LINE_SECONDS: float = Field(default=20.0, ge=5)
-    DATA_DIR: Path = Path("data/transcriptions")
-
-    @field_validator("DATA_DIR", mode="after")
-    @classmethod
-    def _relative_to_backend(cls, value: Path) -> Path:
-        # Las rutas relativas se resuelven desde backend/, no desde donde se lance el servidor.
-        return value if value.is_absolute() else BACKEND_DIR / value
 
 
 transcription_settings = TranscriptionConfig()

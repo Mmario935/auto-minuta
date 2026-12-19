@@ -12,6 +12,7 @@ from src.audio.config import audio_settings
 from src.audio.constants import AudioCaptureMode
 from src.config import settings
 from src.constants import Environment
+from src.database import SessionFactory, engine
 from src.exceptions import register_exception_handlers
 from src.transcriptions.config import transcription_settings
 from src.transcriptions.constants import TranscriptionMechanism
@@ -19,7 +20,7 @@ from src.transcriptions.pipelines import PipelineFactory, resolve_mechanism
 from src.transcriptions.pipelines.alignatt import AlignAttConfig, AlignAttPipeline
 from src.transcriptions.pipelines.window import WindowConfig, WindowPipeline
 from src.transcriptions.service import TranscriptionService
-from src.transcriptions.storage import JsonTranscriptionStore
+from src.transcriptions.storage import TranscriptionStore
 from src.whisper.client import TranscriberInfo, resolve_device
 from src.whisper.config import whisper_settings
 from src.whisper.faster import FasterWhisperClient
@@ -73,7 +74,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.transcriber, pipeline_factory = await asyncio.to_thread(load_engine)
 
     service = TranscriptionService(
-        store=JsonTranscriptionStore(transcription_settings.DATA_DIR),
+        store=TranscriptionStore(SessionFactory),
         pipeline_factory=pipeline_factory,
     )
     await service.recover_interrupted()
@@ -82,6 +83,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
     await service.shutdown()  # si se apaga el servidor grabando, se guarda lo transcrito
+    await engine.dispose()
 
 
 app_configs: dict = {"title": settings.APP_NAME, "version": settings.APP_VERSION}

@@ -12,6 +12,7 @@ Todo corre en tu equipo: ni el audio ni el texto se envían a servicios externos
 
 - **Backend:** Python 3.13 · FastAPI · faster-whisper · WhisperLiveKit (SimulStreaming) ·
   soundcard (loopback de Windows)
+- **Base de datos:** PostgreSQL 18 (en Docker) · SQLAlchemy 2 async · Alembic
 - **Frontend:** React 19 · TypeScript · Vite · Tailwind · TanStack Query
 
 ## Requisitos
@@ -19,6 +20,7 @@ Todo corre en tu equipo: ni el audio ni el texto se envían a servicios externos
 - Windows 10/11 (la captura local usa el loopback de WASAPI).
 - Python 3.12 o 3.13.
 - Node.js 20 o superior.
+- Docker Desktop (para PostgreSQL).
 - Chrome (Firefox aún no está soportado).
 - GPU NVIDIA: opcional. Sin ella, Whisper corre en la CPU con el mecanismo `window`
   (ver [Transcripción en vivo](#transcripción-en-vivo)).
@@ -42,6 +44,18 @@ python -m venv .venv
 copy .env.example .env
 ```
 
+### Base de datos
+
+Con Docker Desktop abierto:
+
+```powershell
+docker compose up -d                       # desde la raíz: enciende PostgreSQL
+cd backend
+.venv\Scripts\alembic upgrade head         # crea o actualiza las tablas
+```
+
+Repite `alembic upgrade head` cada vez que bajes cambios con migraciones nuevas.
+
 ### Frontend
 
 ```powershell
@@ -52,7 +66,7 @@ copy .env.example .env.local
 
 ## Uso
 
-En dos terminales:
+Con PostgreSQL encendido (`docker compose up -d`), en dos terminales:
 
 ```powershell
 # Terminal 1: backend (http://127.0.0.1:8000)
@@ -107,12 +121,12 @@ valor por defecto. Con GPU, `alignatt` todavía no está medido.
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
+| `DATABASE_URL` | (obligatoria) | Conexión a PostgreSQL. El valor de `.env.example` coincide con `docker-compose.yml` |
 | `TRANSCRIPTION_MECHANISM` | `window` | `window`, `alignatt` o `auto` (ver [Transcripción en vivo](#transcripción-en-vivo)) |
 | `TRANSCRIPTION_STEP_SECONDS` | (vacío) | Cada cuánto se procesa el audio nuevo. Vacío = 2 s en `window`, 1 s en `alignatt` |
 | `TRANSCRIPTION_PAUSE_SECONDS` | `0.5` | Pausa que da por terminada una frase |
 | `TRANSCRIPTION_MAX_WINDOW_SECONDS` | `15` | `window`: largo máximo de la frase que se vuelve a transcribir (5 a 28) |
 | `TRANSCRIPTION_MAX_LINE_SECONDS` | `20` | `alignatt`: sin pausas, la línea se cierra en el próximo punto |
-| `TRANSCRIPTION_DATA_DIR` | `data/transcriptions` | Dónde se guardan las transcripciones |
 | `WHISPER_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v3`, `turbo`. Más grande = más preciso y más lento. En CPU, `small` no alcanza el tiempo real |
 | `WHISPER_DEVICE` | `auto` | `auto` usa la GPU NVIDIA si existe; si no, la CPU |
 | `WHISPER_LANGUAGE` | `es` | Idioma de la llamada |
@@ -140,7 +154,8 @@ Al arrancar, el log indica si se usa `cuda` o `cpu`. Con GPU puedes subir a `lar
 
 ## Dónde quedan los datos
 
-- **Transcripciones:** `backend/data/transcriptions/<id>.json` (fuera de git).
+- **Transcripciones:** en PostgreSQL, en el volumen `auto-minuta_db_data` de Docker.
+  `docker compose down` lo conserva; `docker compose down -v` **borra todos los datos**.
 - **Modelos de Whisper:**
   - `window`: `%USERPROFILE%\.cache\huggingface\hub`. Para liberar espacio, borra la carpeta
     `models--Systran--faster-whisper-*` correspondiente.
@@ -164,14 +179,21 @@ Desde `backend/`:
 # Backend
 cd backend
 .venv\Scripts\python -m pytest
-.venv\Scripts\ruff check src tests scripts
-.venv\Scripts\ruff format src tests scripts
+.venv\Scripts\ruff check src tests scripts alembic
+.venv\Scripts\ruff format src tests scripts alembic
+
+# Al cambiar un models.py: genera la migración, revísala y aplícala
+.venv\Scripts\alembic revision --autogenerate -m "add summary table"
+.venv\Scripts\alembic upgrade head
 
 # Frontend
 cd frontend
 npm run lint
 npm run build
 ```
+
+Los tests necesitan PostgreSQL encendido. Usan su propia base (`auto_minuta_test`), que se crea
+de nuevo en cada ejecución.
 
 Commits con [Conventional Commits](https://www.conventionalcommits.org/): tipo en inglés,
 descripción en español. Ver [docs/PLAN.md §12](docs/PLAN.md#12-convención-de-commits).
@@ -183,6 +205,8 @@ descripción en español. Ver [docs/PLAN.md §12](docs/PLAN.md#12-convención-de
 | `429 Too Many Requests` al descargar el modelo | Hugging Face limita las descargas anónimas. Espera unos minutos y reintenta |
 | El texto llega cada vez más atrasado | La CPU no alcanza con el modelo o el mecanismo elegido. Usa `TRANSCRIPTION_MECHANISM=window` y `WHISPER_MODEL=base` (o `tiny`) |
 | No se transcribe lo que suena en el PC | La llamada suena por otro dispositivo: configura `AUDIO_OUTPUT_DEVICE` |
+| El backend no arranca: `ConnectionRefusedError` | PostgreSQL está apagado. Abre Docker Desktop y ejecuta `docker compose up -d` |
+| El backend no arranca: `relation "..." does not exist` | Faltan migraciones: `.venv\Scripts\alembic upgrade head` |
 | "No se pudo conectar con el servidor" | El backend no está corriendo o sigue cargando el modelo |
 
 ## Privacidad y consentimiento

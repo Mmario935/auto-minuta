@@ -55,7 +55,7 @@ async def create_transcription(
 )
 async def list_transcriptions(
     user: CurrentUser, service: TranscriptionServiceDep
-) -> list[Transcription]:
+) -> list[TranscriptionSummary]:
     return await service.list_for_user(user.id)
 
 
