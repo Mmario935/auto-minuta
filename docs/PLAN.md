@@ -96,9 +96,14 @@ backend/
 │   │   ├── exceptions.py         # TranscriptionNotFound, InvalidTranscriptionState, RecordingInProgress
 │   │   └── utils.py              # find_quiet_cut (corte en pausas), to_markdown, export_filename
 │   ├── auth/
-│   │   ├── constants.py          # LOCAL_USERNAME
+│   │   ├── router.py             # registro, login, logout y /me
+│   │   ├── service.py            # login propio (se elimina al migrar a Auth0 o Cognito)
+│   │   ├── utils.py              # hash de contraseñas (argon2) y JWT de la sesión
+│   │   ├── config.py             # JWT_SECRET, SESSION_DAYS
+│   │   ├── exceptions.py         # NotAuthenticated, InvalidCredentials, UsernameTaken
+│   │   ├── constants.py          # SESSION_COOKIE
 │   │   ├── models.py             # tablas app_user y auth_credential
-│   │   ├── dependencies.py       # get_current_user → hoy siempre el usuario "local"
+│   │   ├── dependencies.py       # get_current_user: usuario según la cookie de sesión
 │   │   └── schemas.py            # User
 │   ├── api.py                    # APIRouter("/api/v1") que monta todos los routers
 │   ├── router.py                 # GET /config (configuración pública, global)
@@ -126,7 +131,7 @@ backend/
 └── pyproject.toml                # configuración de ruff y pytest
 ```
 
-Para más adelante (no se crean ahora): `src/auth/{router,service,config}.py`, `src/llm/client.py`, `src/summaries/`, `src/chat/`.
+Para más adelante (no se crean ahora): `src/llm/client.py`, `src/summaries/`, `src/chat/`.
 
 ### 3.2 Frontend (`bulletproof-react`: por feature, versión liviana)
 
@@ -191,7 +196,16 @@ ya que typescript-eslint aún no soporta TypeScript 7) con `no-restricted-import
 | `GET` | `/transcriptions/{transcription_id}/export` | `200` `text/markdown` (adjunto) | Descarga `.md` |
 | `WS` | `/transcriptions/{transcription_id}/stream` | mensajes JSON | Texto en vivo |
 
-Todas las rutas usan `CurrentUser` (de `auth.dependencies`) y `valid_owned_transcription`,
+| `POST` | `/auth/register` | `201` `User` · `409` si el usuario existe | Crea la cuenta e inicia sesión |
+| `POST` | `/auth/login` | `200` `User` · `401` | Inicia sesión |
+| `POST` | `/auth/logout` | `204` | Borra la cookie de sesión |
+| `GET` | `/auth/me` | `200` `User` · `401` | Usuario con la sesión iniciada |
+
+La sesión es un JWT en una cookie `HttpOnly` y `SameSite=Lax`: la descarga del `.md` y el WebSocket
+no permiten agregar un encabezado, pero sí envían cookies. No se renueva ni se puede revocar antes
+de que venza (7 días).
+
+Todas las rutas de transcripciones usan `CurrentUser` (de `auth.dependencies`) y `valid_owned_transcription`,
 que comprueba que la transcripción exista y pertenezca al usuario (si no, `404`).
 
 ### Mensajes del WebSocket (servidor → cliente)
@@ -295,10 +309,14 @@ LocalAudioSource                     TranscriptionPipeline (hilo dedicado)      
 ENVIRONMENT=local                 # local | staging | production
 HOST=127.0.0.1                    # NUNCA 0.0.0.0 en local: expondría el micrófono a la red
 PORT=8000
-CORS_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
+CORS_ORIGINS=["http://127.0.0.1:5173"]   # mismo host que la API, para que viaje la cookie
 
 # --- Base de datos ---
 DATABASE_URL=postgresql+asyncpg://auto_minuta:auto_minuta@127.0.0.1:5432/auto_minuta
+
+# --- Auth ---
+AUTH_JWT_SECRET=                  # obligatoria, generada al azar
+AUTH_SESSION_DAYS=7
 
 # --- Audio ---
 AUDIO_CAPTURE_MODE=local          # local | browser (browser aún no implementado)
@@ -341,9 +359,12 @@ Validación al arrancar: si `ENVIRONMENT=production` y `AUDIO_CAPTURE_MODE=local
 - [x] Indicador visible de "Grabando" en la interfaz.
 - [x] Dependencias con versión fijada en `requirements/*.txt` y `package-lock.json`.
 
-**Cuando haya usuarios y despliegue** (roadmap)
-JWT con PyJWT en cookies `HttpOnly` + `Secure` + `SameSite`, contraseñas con argon2,
-límite de intentos de login, HTTPS y `wss://`, `pip-audit` y `npm audit` en CI.
+**Con usuarios**
+- [x] JWT (PyJWT) en cookie `HttpOnly` + `SameSite`, y `Secure` fuera de `ENVIRONMENT=local`.
+- [x] Contraseñas con argon2; el login no revela si falló el usuario o la contraseña.
+
+**Antes de publicar la app** (roadmap)
+Límite de intentos de login, HTTPS y `wss://`, `pip-audit` y `npm audit` en CI.
 
 > Aviso: grabar llamadas puede requerir el consentimiento de los participantes según el país.
 
@@ -441,8 +462,9 @@ y el JSON y el `.md` quedan correctos. Los tests pasan.
 2. **Selector de modelo** en la interfaz (`GET /config` ya expone el modelo actual).
 3. **Página de historial** (`app/routes/history.tsx`) usando `GET /transcriptions`.
 4. ~~**Base de datos**~~: hecho. PostgreSQL + SQLAlchemy async + Alembic (ver §5).
-5. **Usuarios y login:** dominio `auth` completo (JWT con PyJWT, argon2). `get_current_user` deja de
-   devolver el usuario fijo.
+5. ~~**Usuarios y login**~~: hecho, con login propio (ver §4). Al migrar a Auth0 o Cognito,
+   `get_current_user` valida el JWT de ellos, `app_user` gana `external_id` y se eliminan
+   `auth_credential` y el login propio.
 6. **LLM local (Ollama):** dominios `llm/`, `summaries/` y `chat/` (resumen y preguntas sobre la transcripción).
 7. **Modo `browser`:** `BrowserAudioSource` + hook `use-browser-audio.ts` (`getUserMedia` + `getDisplayMedia`,
    AudioWorklet → PCM 16 kHz → WebSocket).
