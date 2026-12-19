@@ -1,10 +1,10 @@
 import asyncio
-import json
-from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from httpx import AsyncClient
 
+from src.transcriptions.storage import TranscriptionStore
 from tests.fakes import FakeAudioSource
 
 BASE = "/api/v1/transcriptions"
@@ -17,7 +17,7 @@ async def _record(client: AsyncClient, seconds: float = 0.4) -> str:
     return response.json()["id"]
 
 
-async def test_full_recording_flow(client: AsyncClient, data_dir: Path) -> None:
+async def test_full_recording_flow(client: AsyncClient) -> None:
     transcription_id = await _record(client)
 
     paused = await client.post(f"{BASE}/{transcription_id}/pause")
@@ -36,9 +36,8 @@ async def test_full_recording_flow(client: AsyncClient, data_dir: Path) -> None:
     assert body["segments"], "debería haber al menos un segmento transcrito"
     assert body["duration_seconds"] > 0
 
-    saved = json.loads((data_dir / f"{transcription_id}.json").read_text(encoding="utf-8"))
-    assert saved["status"] == "stopped"
-    assert len(saved["segments"]) == len(body["segments"])
+    saved = await client.get(f"{BASE}/{transcription_id}")  # ya no está en memoria
+    assert saved.json() == body
 
 
 async def test_segments_have_increasing_times(client: AsyncClient) -> None:
@@ -70,6 +69,22 @@ async def test_only_one_recording_at_a_time(client: AsyncClient) -> None:
 
     assert second.status_code == 409
     assert second.json()["code"] == "RECORDING_IN_PROGRESS"
+    await client.post(f"{BASE}/{transcription_id}/stop")
+
+
+async def test_recording_stops_if_it_cannot_be_saved(
+    client: AsyncClient, audio_source: FakeAudioSource, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(*_) -> None:
+        raise ConnectionError("la base no responde")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(TranscriptionStore, "create", fail)
+        with pytest.raises(ConnectionError):
+            await client.post(BASE)
+    assert audio_source.running is False
+
+    transcription_id = await _record(client, seconds=0)  # no quedó bloqueada
     await client.post(f"{BASE}/{transcription_id}/stop")
 
 

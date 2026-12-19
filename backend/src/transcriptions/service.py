@@ -22,8 +22,9 @@ from src.transcriptions.schemas import (
     StatusMessage,
     Transcription,
     TranscriptionSegment,
+    TranscriptionSummary,
 )
-from src.transcriptions.storage import JsonTranscriptionStore
+from src.transcriptions.storage import TranscriptionStore
 from src.whisper.client import TranscriberInfo, WhisperSegment
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ class TranscriptionService:
 
     def __init__(
         self,
-        store: JsonTranscriptionStore,
+        store: TranscriptionStore,
         pipeline_factory: PipelineFactory,
         speech_detector: SpeechDetector = detect_speech,
     ) -> None:
@@ -61,15 +62,15 @@ class TranscriptionService:
     async def get(self, transcription_id: UUID) -> Transcription | None:
         if self._active is not None and self._active.id == transcription_id:
             return self._active
-        return await asyncio.to_thread(self._store.get, transcription_id)
+        return await self._store.get(transcription_id)
 
-    async def list_for_user(self, user_id: UUID) -> list[Transcription]:
-        transcriptions = await asyncio.to_thread(self._store.list_all)
-        if self._active is not None:  # la versión en memoria es la más reciente
-            transcriptions = [t for t in transcriptions if t.id != self._active.id]
-            transcriptions.append(self._active)
-        owned = [t for t in transcriptions if t.user_id == user_id]
-        return sorted(owned, key=lambda t: t.started_at, reverse=True)
+    async def list_for_user(self, user_id: UUID) -> list[TranscriptionSummary]:
+        transcriptions = await self._store.list_for_user(user_id)
+        active = self._active
+        if active is None or active.user_id != user_id:
+            return transcriptions
+        # La versión en memoria está más al día, y la grabación en curso es la más reciente.
+        return [active, *(t for t in transcriptions if t.id != active.id)]
 
     # --- Control de la grabación ---
 
@@ -108,7 +109,14 @@ class TranscriptionService:
             await asyncio.to_thread(pipeline.start)  # abre los dispositivos de audio
 
             self._active, self._pipeline = transcription, pipeline
-            await self._save(transcription)
+            try:
+                async with self._save_lock:
+                    await self._store.create(transcription)
+            except Exception:
+                # Sin registro en la base no hay dónde guardar: se deja de grabar.
+                self._active, self._pipeline = None, None
+                await asyncio.to_thread(pipeline.stop)
+                raise
             logger.info("Grabación iniciada: %s", transcription.id)
             return transcription
 
@@ -135,11 +143,7 @@ class TranscriptionService:
 
     async def recover_interrupted(self) -> None:
         """Al arrancar, cierra las transcripciones que quedaron abiertas (p. ej. por un corte)."""
-        for transcription in await asyncio.to_thread(self._store.list_all):
-            if transcription.status != TranscriptionStatus.STOPPED:
-                transcription.status = TranscriptionStatus.STOPPED
-                transcription.ended_at = transcription.ended_at or datetime.now(UTC)
-                await self._save(transcription)
+        await self._store.stop_interrupted()
 
     async def shutdown(self) -> None:
         if self._active is not None:
@@ -256,12 +260,15 @@ class TranscriptionService:
             queue.put_nowait(None)
 
     async def _save(self, transcription: Transcription) -> None:
-        # La foto en JSON se toma en el event loop; solo la escritura a disco va a otro hilo.
-        payload = transcription.model_dump_json(indent=2)
-        async with self._save_lock:
-            await asyncio.to_thread(self._store.save, transcription.id, payload)
+        async with self._save_lock:  # de a un guardado: cada uno agrega lo que falta
+            await self._store.save(transcription)
 
     def _run_in_background(self, coroutine) -> None:
         task = asyncio.create_task(coroutine)
         self._background_tasks.add(task)
-        task.add_done_callback(self._background_tasks.discard)
+        task.add_done_callback(self._on_background_done)
+
+    def _on_background_done(self, task: asyncio.Task) -> None:
+        self._background_tasks.discard(task)
+        if not task.cancelled() and (exc := task.exception()):
+            logger.error("Falló una tarea en segundo plano", exc_info=exc)

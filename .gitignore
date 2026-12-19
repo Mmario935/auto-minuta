@@ -15,8 +15,7 @@ venv/
 .coverage
 htmlcov/
 
-# --- Datos de la app (transcripciones, audio) ---
-backend/data/
+# --- Audio de prueba ---
 *.wav
 
 # --- Node ---

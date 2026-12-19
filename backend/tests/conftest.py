@@ -18,7 +18,7 @@ from src.main import app
 from src.transcriptions.dependencies import get_transcription_service
 from src.transcriptions.pipelines.window import WindowConfig, WindowPipeline
 from src.transcriptions.service import TranscriptionService
-from src.transcriptions.storage import JsonTranscriptionStore
+from src.transcriptions.storage import TranscriptionStore
 from src.whisper.dependencies import get_transcriber
 from tests.fakes import FakeAudioSource, FakeTranscriber, detect_loud_audio
 
@@ -69,14 +69,9 @@ def audio_source() -> FakeAudioSource:
 
 
 @pytest.fixture
-def data_dir(tmp_path: Path) -> Path:
-    return tmp_path / "transcriptions"
-
-
-@pytest.fixture
-def service(data_dir: Path) -> TranscriptionService:
+def service(session_factory: async_sessionmaker[AsyncSession]) -> TranscriptionService:
     return TranscriptionService(
-        store=JsonTranscriptionStore(data_dir),
+        store=TranscriptionStore(session_factory),
         pipeline_factory=partial(
             WindowPipeline, window=WindowConfig(step_seconds=1.0, max_seconds=3.0)
         ),
