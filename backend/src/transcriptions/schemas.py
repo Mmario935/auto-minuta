@@ -17,7 +17,7 @@ class TranscriptionSegment(CustomModel):
 
 class TranscriptionSummary(CustomModel):
     id: UUID
-    user_id: str
+    user_id: UUID
     title: str
     status: TranscriptionStatus
     language: str

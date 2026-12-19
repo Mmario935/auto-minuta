@@ -18,7 +18,9 @@ async def _no_lifespan(_) -> AsyncIterator[None]:
 
 
 @pytest.fixture
-def sync_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def sync_client(
+    monkeypatch: pytest.MonkeyPatch, _override_dependencies: None
+) -> Iterator[TestClient]:
     # Dentro del "with", TestClient usa un único event loop para todas las peticiones,
     # igual que el servidor real (si no, el pipeline quedaría hablándole a un loop cerrado).
     monkeypatch.setattr(app.router, "lifespan_context", _no_lifespan)

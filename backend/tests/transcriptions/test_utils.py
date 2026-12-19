@@ -13,7 +13,7 @@ from src.transcriptions.utils import (
 def _transcription(segments: list[tuple[float, str]], duration: float) -> Transcription:
     return Transcription(
         id=uuid4(),
-        user_id="local",
+        user_id=uuid4(),
         title="Reunión 11-12-2026 10:30",
         status=TranscriptionStatus.STOPPED,
         language="es",

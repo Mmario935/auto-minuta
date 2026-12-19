@@ -63,7 +63,7 @@ class TranscriptionService:
             return self._active
         return await asyncio.to_thread(self._store.get, transcription_id)
 
-    async def list_for_user(self, user_id: str) -> list[Transcription]:
+    async def list_for_user(self, user_id: UUID) -> list[Transcription]:
         transcriptions = await asyncio.to_thread(self._store.list_all)
         if self._active is not None:  # la versión en memoria es la más reciente
             transcriptions = [t for t in transcriptions if t.id != self._active.id]

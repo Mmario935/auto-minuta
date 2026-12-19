@@ -1,6 +1,8 @@
+from uuid import UUID
+
 from src.models import CustomModel
 
 
 class User(CustomModel):
-    id: str
-    name: str
+    id: UUID
+    username: str
