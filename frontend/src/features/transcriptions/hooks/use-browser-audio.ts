@@ -90,11 +90,22 @@ export const useBrowserAudio = () => {
     [stop],
   )
 
+  /** Deja de enviar el audio sin cerrar la captura: al reanudar, Chrome no vuelve a preguntar. */
+  const disconnect = useCallback(() => {
+    const capture = captureRef.current
+    if (!capture?.socket) return
+    const { socket } = capture
+    capture.socket = null // antes de cerrar: así onclose no detiene la captura
+    capture.node.port.onmessage = null
+    socket.close()
+  }, [])
+
   /** Empieza a enviar el audio capturado a la grabación indicada. */
   const connect = useCallback(
     (transcriptionId: string) => {
       const capture = captureRef.current
       if (!capture) return
+      disconnect()
       const socket = new WebSocket(`${env.WS_URL}/transcriptions/${transcriptionId}/audio`)
       capture.socket = socket
       capture.node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
@@ -105,10 +116,10 @@ export const useBrowserAudio = () => {
         if (captureRef.current?.socket === socket) stop()
       }
     },
-    [stop],
+    [disconnect, stop],
   )
 
   useEffect(() => stop, [stop]) // al salir de la página se liberan el audio y la pantalla
 
-  return { isCapturing, start, connect, stop }
+  return { isCapturing, start, connect, disconnect, stop }
 }

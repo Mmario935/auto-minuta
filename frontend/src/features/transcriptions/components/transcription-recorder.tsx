@@ -57,14 +57,16 @@ export const TranscriptionRecorder = () => {
           : null
   const error = actionError ?? stream.error ?? (config.isError ? config.error.message : null)
 
-  // Modo browser: el navegador captura el audio mientras la grabación está en curso.
+  // Modo browser: el navegador captura el audio mientras la grabación está activa. En pausa
+  // la captura sigue abierta pero no se envía nada; al finalizar se libera.
   const isBrowserMode = config.data?.audio_capture_mode === 'browser'
   const audio = useBrowserAudio()
-  const { stop: stopCapture } = audio
+  const { stop: stopCapture, disconnect: stopSending } = audio
 
   useEffect(() => {
-    if (status !== 'recording') stopCapture()
-  }, [status, stopCapture])
+    if (status === 'paused') stopSending()
+    else if (status !== 'recording') stopCapture()
+  }, [status, stopCapture, stopSending])
 
   // Grabando sin captura (se recargó la página o se dejó de compartir): se pausa, y al
   // reanudar se vuelve a pedir el audio. Una sola vez: si la pausa falla, no se reintenta.
@@ -82,14 +84,17 @@ export const TranscriptionRecorder = () => {
     pauseRecording(currentId)
   }, [lostCapture, currentId, pendingAction, pauseRecording])
 
-  /** Pide el audio antes de llamar al backend: el diálogo de Chrome necesita el clic. */
+  /** Si no hay captura, pide el audio antes de llamar al backend: el diálogo de Chrome
+   * necesita el clic. Al reanudar una pausa la captura sigue abierta y no se pregunta. */
   const withCapture = async (action: () => Promise<Transcription>) => {
     setActionError(null)
-    try {
-      await audio.start(config.data?.audio_capture_microphone ?? false)
-    } catch (captureError) {
-      setActionError((captureError as Error).message)
-      return
+    if (!audio.isCapturing) {
+      try {
+        await audio.start(config.data?.audio_capture_microphone ?? false)
+      } catch (captureError) {
+        setActionError((captureError as Error).message)
+        return
+      }
     }
     try {
       audio.connect((await action()).id)
@@ -128,7 +133,7 @@ export const TranscriptionRecorder = () => {
 
       {error && <Alert onDismiss={actionError ? () => setActionError(null) : undefined}>{error}</Alert>}
 
-      {isBrowserMode && status !== 'recording' && (
+      {isBrowserMode && !audio.isCapturing && status !== 'recording' && (
         <p className="text-sm text-slate-500">
           Al grabar, Chrome te pedirá qué compartir: elige <strong>Pantalla completa</strong> y activa el audio
           del sistema para captar todo lo que suena en el equipo.
