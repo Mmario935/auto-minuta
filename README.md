@@ -92,6 +92,10 @@ Abre <http://127.0.0.1:5173> en Chrome, crea una cuenta y presiona **Grabar**. U
 - El texto aparece en gris mientras se habla y se guarda al terminar cada frase. **Pausar**
   detiene la captura; **Finalizar** transcribe lo pendiente y habilita **Descargar .md**.
 - Si recargas la página en medio de una grabación, la interfaz la retoma.
+- Con `AUDIO_CAPTURE_MODE=browser`, al **Grabar** y al **Reanudar** Chrome pregunta qué compartir:
+  elige **Pantalla completa** y activa el audio del sistema para captar todo lo que suena en el
+  equipo (incluida la app de escritorio de Zoom o Teams). Una pestaña capta solo esa pestaña. Si
+  recargas la página o dejas de compartir, la grabación se pausa.
 - Cada usuario ve solo sus transcripciones. La sesión dura 7 días.
 - Solo puede haber una grabación a la vez en todo el servidor. Si cierras sesión mientras grabas,
   **la grabación sigue**: vuelve a entrar para finalizarla.
@@ -144,9 +148,10 @@ valor por defecto. Con GPU, `alignatt` todavía no está medido.
 | `WHISPER_CPU_THREADS` | `0` | `window`: hilos de CPU para Whisper. `0` = todos |
 | `WHISPER_FRAME_THRESHOLD` | `25` | `alignatt`: más alto = espera más antes de escribir cada palabra y se equivoca menos |
 | `WHISPER_AUDIO_MAX_SECONDS` | `30` | `alignatt`: audio que Whisper conserva como contexto (5 a 30) |
-| `AUDIO_OUTPUT_DEVICE` | (vacío) | Nombre o parte del nombre de la salida a capturar. Vacío = la predeterminada de Windows |
+| `AUDIO_CAPTURE_MODE` | `local` | `local`: el backend graba el audio de este PC (solo Windows). `browser`: lo graba Chrome y lo envía al backend |
 | `AUDIO_CAPTURE_MICROPHONE` | `false` | `true` mezcla también tu micrófono. Usa audífonos para evitar eco |
-| `AUDIO_INPUT_DEVICE` | (vacío) | Igual que `AUDIO_OUTPUT_DEVICE`, para el micrófono |
+| `AUDIO_OUTPUT_DEVICE` | (vacío) | `local`: nombre o parte del nombre de la salida a capturar. Vacío = la predeterminada de Windows |
+| `AUDIO_INPUT_DEVICE` | (vacío) | `local`: igual que `AUDIO_OUTPUT_DEVICE`, para el micrófono |
 
 Si Teams usa unos audífonos distintos a la salida predeterminada de Windows, pon su nombre en
 `AUDIO_OUTPUT_DEVICE` (por ejemplo `AUDIO_OUTPUT_DEVICE=Headset`).

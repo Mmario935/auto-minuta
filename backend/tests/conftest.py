@@ -1,11 +1,13 @@
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import NullPool, delete, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -114,3 +116,21 @@ async def client(_override_dependencies: None) -> AsyncIterator[AsyncClient]:
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         await ac.post("/api/v1/auth/register", json=CREDENTIALS)
         yield ac
+
+
+@asynccontextmanager
+async def _no_lifespan(_) -> AsyncIterator[None]:
+    yield  # no carga Whisper real: las dependencias se reemplazan arriba
+
+
+@pytest.fixture
+def sync_client(
+    monkeypatch: pytest.MonkeyPatch, _override_dependencies: None
+) -> Iterator[TestClient]:
+    """Cliente síncrono con la sesión iniciada, para probar los WebSockets."""
+    # Dentro del "with", TestClient usa un único event loop para todas las peticiones,
+    # igual que el servidor real (si no, el pipeline quedaría hablándole a un loop cerrado).
+    monkeypatch.setattr(app.router, "lifespan_context", _no_lifespan)
+    with TestClient(app) as client:
+        client.post("/api/v1/auth/register", json=CREDENTIALS)
+        yield client

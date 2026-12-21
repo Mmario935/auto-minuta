@@ -319,7 +319,7 @@ AUTH_JWT_SECRET=                  # obligatoria, generada al azar
 AUTH_SESSION_DAYS=7
 
 # --- Audio ---
-AUDIO_CAPTURE_MODE=local          # local | browser (browser aún no implementado)
+AUDIO_CAPTURE_MODE=local          # local = graba este PC (solo Windows) | browser = graba Chrome
 AUDIO_OUTPUT_DEVICE=              # vacío = salida predeterminada de Windows
 AUDIO_INPUT_DEVICE=               # vacío = micrófono predeterminado
 
@@ -466,8 +466,8 @@ y el JSON y el `.md` quedan correctos. Los tests pasan.
    `get_current_user` valida el JWT de ellos, `app_user` gana `external_id` y se eliminan
    `auth_credential` y el login propio.
 6. **LLM local (Ollama):** dominios `llm/`, `summaries/` y `chat/` (resumen y preguntas sobre la transcripción).
-7. **Modo `browser`:** `BrowserAudioSource` + hook `use-browser-audio.ts` (`getUserMedia` + `getDisplayMedia`,
-   AudioWorklet → PCM 16 kHz → WebSocket).
+7. ~~**Modo `browser`**~~: hecho. `BrowserAudioSource` + hook `use-browser-audio.ts` (`getDisplayMedia` +
+   `getUserMedia`, AudioWorklet → PCM int16 16 kHz → WebSocket `/transcriptions/{id}/audio`).
 8. **Electron:** usa el modo `browser` con captura loopback sin diálogo.
 9. **Firefox.**
 

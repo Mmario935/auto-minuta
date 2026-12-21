@@ -13,3 +13,7 @@ class AudioCaptureError(AppError):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     code = "AUDIO_CAPTURE_ERROR"
     message = "Falló la captura de audio."
+
+
+class InvalidAudioBlock(ValueError):
+    """El navegador envió un bloque que no es PCM int16 mono, o es demasiado grande."""

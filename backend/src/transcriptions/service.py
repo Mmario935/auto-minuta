@@ -52,6 +52,7 @@ class TranscriptionService:
         self._speech_detector = speech_detector
         self._active: Transcription | None = None
         self._pipeline: TranscriptionPipeline | None = None
+        self._source: AudioSource | None = None
         self._subscribers: dict[UUID, set[asyncio.Queue[StreamItem]]] = defaultdict(set)
         self._control_lock = asyncio.Lock()
         self._save_lock = asyncio.Lock()
@@ -108,13 +109,13 @@ class TranscriptionService:
             )
             await asyncio.to_thread(pipeline.start)  # abre los dispositivos de audio
 
-            self._active, self._pipeline = transcription, pipeline
+            self._active, self._pipeline, self._source = transcription, pipeline, source
             try:
                 async with self._save_lock:
                     await self._store.create(transcription)
             except Exception:
                 # Sin registro en la base no hay dónde guardar: se deja de grabar.
-                self._active, self._pipeline = None, None
+                self._active, self._pipeline, self._source = None, None, None
                 await asyncio.to_thread(pipeline.stop)
                 raise
             logger.info("Grabación iniciada: %s", transcription.id)
@@ -140,6 +141,10 @@ class TranscriptionService:
             # Espera a que se transcriba lo que quedaba en el buffer (puede tardar unos segundos).
             await asyncio.to_thread(pipeline.stop)
             return await self._finalize(transcription)
+
+    def active_source(self, transcription_id: UUID) -> AudioSource | None:
+        """Fuente de audio de la grabación en curso, si es esa transcripción."""
+        return self._source if self._is_active(transcription_id) else None
 
     async def recover_interrupted(self) -> None:
         """Al arrancar, cierra las transcripciones que quedaron abiertas (p. ej. por un corte)."""
@@ -201,7 +206,7 @@ class TranscriptionService:
         await asyncio.sleep(0)
         transcription.status = TranscriptionStatus.STOPPED
         transcription.ended_at = datetime.now(UTC)
-        self._active, self._pipeline = None, None
+        self._active, self._pipeline, self._source = None, None, None
         await self._save(transcription)
         self._broadcast(
             transcription.id, StatusMessage(data=StatusData(status=TranscriptionStatus.STOPPED))

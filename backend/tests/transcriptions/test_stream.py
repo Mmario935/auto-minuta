@@ -1,32 +1,12 @@
 import time
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from src.main import app
-from tests.conftest import ALLOWED_ORIGIN, CREDENTIALS
+from tests.conftest import ALLOWED_ORIGIN
 
 BASE = "/api/v1/transcriptions"
-
-
-@asynccontextmanager
-async def _no_lifespan(_) -> AsyncIterator[None]:
-    yield  # no carga Whisper real: las dependencias se reemplazan en conftest
-
-
-@pytest.fixture
-def sync_client(
-    monkeypatch: pytest.MonkeyPatch, _override_dependencies: None
-) -> Iterator[TestClient]:
-    # Dentro del "with", TestClient usa un único event loop para todas las peticiones,
-    # igual que el servidor real (si no, el pipeline quedaría hablándole a un loop cerrado).
-    monkeypatch.setattr(app.router, "lifespan_context", _no_lifespan)
-    with TestClient(app) as client:
-        client.post("/api/v1/auth/register", json=CREDENTIALS)
-        yield client
 
 
 def _stream_url(transcription_id: str) -> str:

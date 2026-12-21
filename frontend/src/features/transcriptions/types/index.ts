@@ -26,6 +26,7 @@ export type Transcription = TranscriptionSummary & {
 export type AppConfig = {
   app_version: string
   audio_capture_mode: 'local' | 'browser'
+  audio_capture_microphone: boolean
   whisper_model: string
   whisper_device: string
 }
