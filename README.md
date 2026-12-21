@@ -92,10 +92,11 @@ Abre <http://127.0.0.1:5173> en Chrome, crea una cuenta y presiona **Grabar**. U
 - El texto aparece en gris mientras se habla y se guarda al terminar cada frase. **Pausar**
   detiene la captura; **Finalizar** transcribe lo pendiente y habilita **Descargar .md**.
 - Si recargas la página en medio de una grabación, la interfaz la retoma.
-- Con `AUDIO_CAPTURE_MODE=browser`, al **Grabar** y al **Reanudar** Chrome pregunta qué compartir:
-  elige **Pantalla completa** y activa el audio del sistema para captar todo lo que suena en el
-  equipo (incluida la app de escritorio de Zoom o Teams). Una pestaña capta solo esa pestaña. Si
-  recargas la página o dejas de compartir, la grabación se pausa.
+- Con `AUDIO_CAPTURE_MODE=browser`, al **Grabar** Chrome pregunta qué compartir: elige
+  **Pantalla completa** y activa el audio del sistema para captar todo lo que suena en el equipo
+  (incluida la app de escritorio de Zoom o Teams). Una pestaña capta solo esa pestaña. En pausa no
+  se envía audio, aunque Chrome siga mostrando que compartes. Si recargas la página o dejas de
+  compartir, la grabación se pausa y al **Reanudar** Chrome vuelve a preguntar.
 - Cada usuario ve solo sus transcripciones. La sesión dura 7 días.
 - Solo puede haber una grabación a la vez en todo el servidor. Si cierras sesión mientras grabas,
   **la grabación sigue**: vuelve a entrar para finalizarla.
