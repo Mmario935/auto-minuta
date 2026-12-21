@@ -1,10 +1,20 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+    WebSocketException,
+    status,
+)
 
 from src.audio.dependencies import get_audio_source
+from src.audio.exceptions import InvalidAudioBlock
 from src.audio.sources.base import AudioSource
+from src.audio.sources.browser import BrowserAudioSource
 from src.auth.dependencies import CurrentUser
 from src.dependencies import valid_websocket_origin
 from src.exceptions import ErrorResponse
@@ -149,6 +159,29 @@ async def stream_transcription(
     finally:
         if queue is not None:
             service.unsubscribe(transcription.id, queue)
+
+
+@router.websocket("/{transcription_id}/audio")
+async def receive_audio(
+    websocket: WebSocket,
+    _origin: Annotated[None, Depends(valid_websocket_origin)],
+    transcription: OwnedTranscriptionWs,
+    service: TranscriptionServiceDep,
+) -> None:
+    """Recibe el audio que captura el navegador (modo browser): bloques PCM int16 a 16 kHz.
+
+    Solo para la grabación en curso. En pausa, lo que llega se descarta.
+    """
+    source = service.active_source(transcription.id)
+    if not isinstance(source, BrowserAudioSource):
+        raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION)
+    await websocket.accept()
+    while (message := await websocket.receive())["type"] != "websocket.disconnect":
+        try:
+            source.push(message.get("bytes") or b"")  # un mensaje de texto no es audio
+        except InvalidAudioBlock:
+            await websocket.close(code=status.WS_1003_UNSUPPORTED_DATA)
+            return
 
 
 async def _pump(websocket: WebSocket, queue: asyncio.Queue[StreamItem]) -> None:
