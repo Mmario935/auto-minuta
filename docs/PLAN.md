@@ -12,7 +12,7 @@ que retome el proyecto debe leerlo antes de escribir código.
 
 ### Versión 1 (este plan)
 - Botones **Grabar**, **Pausar / Reanudar** y **Finalizar**.
-- Captura **local**: el backend graba el audio del sistema (parlantes o audífonos, vía loopback de Windows)
+- Captura **local**: el backend graba el audio del sistema (parlantes o audífonos, vía loopback, en Windows y Linux)
   y el micrófono, y los mezcla.
 - Transcripción en tiempo real con **faster-whisper**: modelo `small`, idioma `es`.
 - Panel que muestra el texto a medida que llega (WebSocket).
@@ -38,7 +38,7 @@ usuarios y login, resúmenes y chat con un LLM, Electron, soporte para Firefox.
 | Tiempo real | Buffer de ~5 s → transcribir → enviar segmentos por WebSocket | Whisper no hace streaming nativo |
 | Persistencia | PostgreSQL con SQLAlchemy 2 async y Alembic (la V1 usaba un `.json` por transcripción) | Datos relacionales, búsqueda de texto en español y `pgvector` para el futuro chat. Electron usará el mismo servidor que la web |
 | Exportación | `.md` generado al descargar | Legible, y sirve para los futuros resúmenes |
-| Modo de captura | `AUDIO_CAPTURE_MODE=local\|browser` en el `.env` del backend; el front lo consulta en `GET /config` | Una sola fuente de verdad, explícita |
+| Modo de captura | `local` o `browser`, en Ajustes (o `AUDIO_CAPTURE_MODE`); el front lo consulta en `GET /config` | Una sola fuente de verdad, explícita |
 | Guía de backend | `fastapi-best-practices` (en `Proyectos/fastapi-best-practices`) | Estructura por dominio |
 | Guía de frontend | `bulletproof-react` (en `Proyectos/bulletproof-react`), versión liviana | Estructura por feature |
 | Navegador | Chrome (Firefox se deja para después) | |
@@ -73,7 +73,7 @@ backend/
 │   ├── audio/
 │   │   ├── sources/
 │   │   │   ├── base.py           # interfaz AudioSource (start / read / stop)
-│   │   │   └── local.py          # LocalAudioSource: loopback de Windows + micrófono
+│   │   │   └── local.py          # LocalAudioSource: loopback (Windows y Linux) + micrófono
 │   │   ├── config.py             # AudioConfig: SAMPLE_RATE, OUTPUT_DEVICE, INPUT_DEVICE, CAPTURE_MODE
 │   │   ├── constants.py          # AudioCaptureMode (StrEnum): local / browser
 │   │   ├── dependencies.py       # get_audio_source según AUDIO_CAPTURE_MODE
@@ -196,6 +196,8 @@ ya que typescript-eslint aún no soporta TypeScript 7) con `no-restricted-import
 | `GET` | `/transcriptions/{transcription_id}/export` | `200` `text/markdown` (adjunto) | Descarga `.md` |
 | `WS` | `/transcriptions/{transcription_id}/stream` | mensajes JSON | Texto en vivo |
 
+| `GET` | `/settings` | `200` `{ editable, values, defaults, engine, gpu, … }` | Ajustes, lo que se está usando y los dispositivos |
+| `PUT` | `/settings` | `200` · `403` fuera de `local` · `409` si se está grabando · `503` si el modelo no carga | Cambia los ajustes y recarga el modelo |
 | `POST` | `/auth/register` | `201` `User` · `409` si el usuario existe | Crea la cuenta e inicia sesión |
 | `POST` | `/auth/login` | `200` `User` · `401` | Inicia sesión |
 | `POST` | `/auth/logout` | `204` | Borra la cookie de sesión |
@@ -302,36 +304,11 @@ LocalAudioSource                     TranscriptionPipeline (hilo dedicado)      
 
 ---
 
-## 7. Configuración (`backend/.env.example`)
+## 7. Configuración
 
-```ini
-# --- General ---
-ENVIRONMENT=local                 # local | staging | production
-HOST=127.0.0.1                    # NUNCA 0.0.0.0 en local: expondría el micrófono a la red
-PORT=8000
-CORS_ORIGINS=["http://127.0.0.1:5173"]   # mismo host que la API, para que viaje la cookie
-
-# --- Base de datos ---
-DATABASE_URL=postgresql+asyncpg://auto_minuta:auto_minuta@127.0.0.1:5432/auto_minuta
-
-# --- Auth ---
-AUTH_JWT_SECRET=                  # obligatoria, generada al azar
-AUTH_SESSION_DAYS=7
-
-# --- Audio ---
-AUDIO_CAPTURE_MODE=local          # local = graba este PC (solo Windows) | browser = graba Chrome
-AUDIO_OUTPUT_DEVICE=              # vacío = salida predeterminada de Windows
-AUDIO_INPUT_DEVICE=               # vacío = micrófono predeterminado
-
-# --- Whisper ---
-WHISPER_MODEL=small               # tiny | base | small | medium | large-v3 | turbo
-WHISPER_DEVICE=auto               # auto | cpu | cuda
-WHISPER_COMPUTE_TYPE=auto         # auto | int8 | float16 | ...
-WHISPER_LANGUAGE=es
-
-# --- Transcripciones ---
-TRANSCRIPTION_CHUNK_SECONDS=5
-```
+En el `.env` va solo lo secreto o lo que depende del servidor (ver `backend/.env.example`). Lo demás se
+cambia en la página de Ajustes: `src/preferences` guarda en `data/settings.json` lo que difiere de los
+valores por defecto y lo aplica sobre `whisper_settings`, `audio_settings` y `transcription_settings`.
 
 `frontend/.env.example`:
 ```ini
@@ -480,7 +457,7 @@ y el JSON y el `.md` quedan correctos. Los tests pasan.
 | Alguna dependencia sin soporte para Python 3.13 | Crear el `venv` con Python 3.12 |
 | La CPU no alcanza el tiempo real con `small` | Bajar a `base`, o subir `CHUNK_SECONDS` |
 | Loopback sin muestras durante el silencio | Rellenar con ceros (Fase 3) |
-| Teams usa un dispositivo de salida distinto al predeterminado | `AUDIO_OUTPUT_DEVICE` en el `.env` |
+| Teams usa un dispositivo de salida distinto al predeterminado | Ajustes → Salida que se graba |
 | Alucinaciones de Whisper en el silencio ("Gracias por ver el video") | VAD activado y descartar segmentos con baja probabilidad de voz |
 | Bloques que cortan palabras | Corte en el punto más silencioso + `initial_prompt` con el contexto previo. En habla muy continua aún puede repetirse una palabra en el borde |
 
