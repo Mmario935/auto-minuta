@@ -14,6 +14,10 @@ const router = createBrowserRouter([
     lazy: async () => ({ Component: (await import('@/app/routes/register')).RegisterRoute }),
   },
   {
+    path: '/ajustes',
+    lazy: async () => ({ Component: (await import('@/app/routes/settings')).SettingsRoute }),
+  },
+  {
     path: '*',
     lazy: async () => ({ Component: (await import('@/app/routes/not-found')).NotFoundRoute }),
   },

@@ -43,7 +43,7 @@
             "patterns": [
               { "regex": "^@/app/", "message": "Las features no pueden importar de app." },
               {
-                "regex": "^@/features/(auth|summaries|chat)/",
+                "regex": "^@/features/(auth|settings|summaries|chat)/",
                 "message": "No se permiten imports entre features."
               }
             ]
@@ -60,7 +60,24 @@
             "patterns": [
               { "regex": "^@/app/", "message": "Las features no pueden importar de app." },
               {
-                "regex": "^@/features/(transcriptions|summaries|chat)/",
+                "regex": "^@/features/(transcriptions|settings|summaries|chat)/",
+                "message": "No se permiten imports entre features."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/features/settings/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "regex": "^@/app/", "message": "Las features no pueden importar de app." },
+              {
+                "regex": "^@/features/(auth|transcriptions|summaries|chat)/",
                 "message": "No se permiten imports entre features."
               }
             ]
