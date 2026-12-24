@@ -5,7 +5,6 @@ import { cn } from '@/utils/cn'
 const variants = {
   error: 'border-red-200 bg-red-50 text-red-800',
   warning: 'border-amber-200 bg-amber-50 text-amber-800',
-  success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
 } as const
 
 type AlertProps = {

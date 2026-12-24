@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
 
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -24,6 +25,8 @@ export const SettingsForm = ({ data }: { data: SettingsData }) => {
   const [version, setVersion] = useState(0)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const update = useUpdateSettings()
+  const navigate = useNavigate()
+  const goBack = () => navigate('/')
 
   const set = <Key extends keyof AppSettings>(key: Key, value: AppSettings[Key]) => {
     update.reset()
@@ -34,7 +37,9 @@ export const SettingsForm = ({ data }: { data: SettingsData }) => {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    update.mutate(draft)
+    // Sin cambios no hay nada que aplicar: se evita recargar el modelo.
+    if (isDirty) update.mutate(draft, { onSuccess: goBack })
+    else goBack()
   }
   const handleRestore = () => {
     update.reset()
@@ -241,7 +246,6 @@ export const SettingsForm = ({ data }: { data: SettingsData }) => {
       </fieldset>
 
       {update.isError && <Alert>{update.error.message}</Alert>}
-      {update.isSuccess && <Alert variant="success">Ajustes guardados.</Alert>}
       {update.isPending && (
         <p className="text-sm text-slate-500" role="status">
           Aplicando los ajustes… Si el modelo es nuevo hay que descargarlo, y puede tardar varios minutos.
@@ -250,10 +254,13 @@ export const SettingsForm = ({ data }: { data: SettingsData }) => {
 
       {data.editable && (
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="dark" isLoading={update.isPending} disabled={!isDirty}>
+          <Button type="submit" variant="dark" isLoading={update.isPending}>
             Guardar
           </Button>
-          <Button onClick={handleRestore} disabled={update.isPending}>
+          <Button onClick={goBack} disabled={update.isPending}>
+            Cancelar
+          </Button>
+          <Button className="sm:ml-auto" onClick={handleRestore} disabled={update.isPending}>
             Restablecer valores
           </Button>
         </div>

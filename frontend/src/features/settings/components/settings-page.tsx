@@ -1,3 +1,5 @@
+import { Link } from 'react-router'
+
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
@@ -24,6 +26,9 @@ export const SettingsPage = () => {
   return (
     <div className="-mx-2 flex flex-1 flex-col gap-5 overflow-y-auto px-2 pb-6">
       <div>
+        <Link to="/" className="mb-3 inline-block text-sm text-slate-600 hover:text-slate-900 hover:underline">
+          ← Volver a la transcripción
+        </Link>
         <h2 className="text-lg font-semibold">Ajustes</h2>
         <p className="text-sm text-slate-500">
           En uso: modelo {engine.model}, con {engine.device === 'cuda' ? 'la tarjeta gráfica' : 'el procesador'}.
