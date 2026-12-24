@@ -11,9 +11,7 @@ faster-whisper==1.2.1
 ctranslate2==4.9.2
 numpy==2.5.5
 soundcard==0.4.6
-# SimulStreaming (AlignAtt). PyTorch se instala antes, según el equipo:
-#   CPU:  pip install torch==2.16.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cpu
-#   GPU:  pip install torch==2.16.0 torchaudio==2.11.1 --index-url https://download.pytorch.org/whl/cu129
+# SimulStreaming (AlignAtt). instalar.py elige antes la versión de PyTorch para cada equipo.
 torch==2.16.0
 torchaudio==2.11.1
 whisperlivekit==0.2.28
