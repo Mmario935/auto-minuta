@@ -23,6 +23,8 @@ class FakeTranscriber:
     device = "cpu"
     language = "es"
 
+    def close(self) -> None: ...
+
     def __init__(self) -> None:
         self.calls = 0
         self.durations: list[float] = []
@@ -60,6 +62,8 @@ class FakeStreamingTranscriber:
     model_name = "fake"
     device = "cpu"
     language = "es"
+
+    def close(self) -> None: ...
 
     def __init__(self) -> None:
         self.calls = 0

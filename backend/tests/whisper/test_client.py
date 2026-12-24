@@ -1,6 +1,7 @@
 import pytest
 
 from src.whisper import client
+from src.whisper.cuda import Gpu
 
 
 @pytest.mark.parametrize(
@@ -30,3 +31,26 @@ def test_resolve_device(monkeypatch, cuda_devices, device, compute_type, expecte
 )
 def test_clean_text_removes_ellipsis(raw: str, expected: str) -> None:
     assert client.clean_text(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("model", "device", "memory_mb", "expected"),
+    [
+        ("auto", "cuda", 4096, "turbo"),
+        ("auto", "cuda", 2048, "small"),
+        ("auto", "cuda", None, "base"),  # sin nvidia-smi no se sabe cuánta memoria hay
+        ("auto", "cpu", 24_000, "base"),
+        ("medium", "cpu", None, "medium"),  # lo configurado manda
+    ],
+)
+def test_resolve_model(monkeypatch, model, device, memory_mb, expected) -> None:
+    gpu = Gpu("RTX", memory_mb) if memory_mb else None
+    monkeypatch.setattr(client, "detect_gpu", lambda: gpu)
+
+    assert client.resolve_model(model, device) == expected
+
+
+def test_resolve_model_for_an_engine_that_needs_more_memory(monkeypatch) -> None:
+    monkeypatch.setattr(client, "detect_gpu", lambda: Gpu("RTX", 4096))
+
+    assert client.resolve_model("auto", "cuda", memory_factor=2.0) == "small"

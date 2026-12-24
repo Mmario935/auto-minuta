@@ -6,14 +6,17 @@ class WhisperConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="WHISPER_", env_file=".env", extra="ignore")
 
     # --- Comunes ---
-    # En CPU, "small" no alcanza a transcribir en tiempo real; "base" sí (y con buena precisión).
-    MODEL: str = "base"
+    # auto = según el equipo: "turbo" o "small" con GPU, "base" en CPU (donde "small" no alcanza
+    # a transcribir en tiempo real).
+    MODEL: str = "auto"
     DEVICE: str = "auto"  # auto | cpu | cuda
-    LANGUAGE: str = "es"
+    LANGUAGE: str = "es"  # "auto" = Whisper lo detecta en cada frase
     BEAM_SIZE: int = Field(default=1, ge=1)  # 1 = búsqueda greedy, más rápida
 
     # --- Ventana (texto gris, faster-whisper) ---
     COMPUTE_TYPE: str = "auto"  # auto | int8 | float16 | ...
+    # Nombres, marcas o jerga que Whisper debería reconocer, separados por comas.
+    VOCABULARY: str = ""
     CPU_THREADS: int = 0  # 0 = usar todos los núcleos lógicos del equipo
     # Se descartan segmentos con alta probabilidad de "no hay voz" (alucinaciones en silencio).
     NO_SPEECH_THRESHOLD: float = 0.6

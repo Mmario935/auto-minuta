@@ -1,7 +1,7 @@
 """Graba unos segundos con LocalAudioSource (sistema + micrófono) y los guarda en un .wav.
 
 Sirve para comprobar que se capta tanto lo que suena en el PC como tu voz.
-Uso (desde backend/):  .venv/Scripts/python -m scripts.record_sample [segundos] [salida.wav]
+Uso (desde backend/):  python -m scripts.record_sample [segundos] [salida.wav]
 """
 
 import sys
@@ -12,6 +12,7 @@ import numpy as np
 from src.audio.config import audio_settings
 from src.audio.constants import SAMPLE_RATE
 from src.audio.sources.local import LocalAudioSource
+from src.preferences.service import load_saved_settings
 
 
 def main() -> None:
@@ -19,6 +20,7 @@ def main() -> None:
     seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 10.0
     output = sys.argv[2] if len(sys.argv) > 2 else "muestra.wav"
 
+    load_saved_settings()
     source = LocalAudioSource(audio_settings)
     source.start()
     print(f"Grabando {seconds:.0f} s: pon algo a sonar y habla al micrófono...")

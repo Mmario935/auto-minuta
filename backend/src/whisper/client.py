@@ -7,7 +7,14 @@ from typing import Protocol
 import ctranslate2
 import numpy as np
 
+from src.whisper.cuda import detect_gpu
+
 SAMPLE_RATE = 16_000
+
+# Memoria total de la GPU (en MB) desde la que se usa cada modelo. nvidia-smi informa algo menos
+# que lo que anuncia el fabricante: una GPU de "4 GB" puede aparecer con 3.9xx.
+TURBO_MIN_MEMORY_MB = 3_800
+SMALL_MIN_MEMORY_MB = 1_900
 
 # Whisper escribe "..." cuando un bloque corta una frase; en una transcripción continua sobran.
 _ELLIPSIS = re.compile(r"\s*(?:\.{3}|…)\s*")
@@ -25,6 +32,21 @@ def resolve_device(device: str, compute_type: str) -> tuple[str, str]:
     if compute_type == "auto":
         compute_type = "float16" if device == "cuda" else "int8"
     return device, compute_type
+
+
+def resolve_model(model: str, device: str, memory_factor: float = 1.0) -> str:
+    """Con "auto", el modelo más preciso que el equipo puede transcribir en tiempo real.
+
+    `memory_factor`: cuánta más memoria de GPU necesita el motor respecto de faster-whisper.
+    """
+    if model != "auto":
+        return model
+    gpu = detect_gpu() if device == "cuda" else None
+    if gpu is None:
+        return "base"
+    if gpu.memory_mb >= TURBO_MIN_MEMORY_MB * memory_factor:
+        return "turbo"
+    return "small" if gpu.memory_mb >= SMALL_MIN_MEMORY_MB * memory_factor else "base"
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +71,10 @@ class TranscriberInfo(Protocol):
     model_name: str
     device: str
     language: str
+
+    def close(self) -> None:
+        """Libera la memoria del modelo. Después de esto no se puede volver a usar."""
+        ...
 
 
 class Transcriber(TranscriberInfo, Protocol):

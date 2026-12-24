@@ -1,6 +1,6 @@
-"""Transcribe un archivo .wav (PCM de 16 bits) con la configuración de Whisper del .env.
+"""Transcribe un archivo .wav (PCM de 16 bits) con la configuración de Whisper vigente.
 
-Uso (desde backend/):  .venv/Scripts/python -m scripts.transcribe_file ruta/al/audio.wav
+Uso (desde backend/):  python -m scripts.transcribe_file ruta/al/audio.wav
 """
 
 import sys
@@ -9,6 +9,7 @@ import wave
 
 import numpy as np
 
+from src.preferences.service import load_saved_settings
 from src.whisper.client import SAMPLE_RATE
 from src.whisper.config import whisper_settings
 from src.whisper.faster import FasterWhisperClient
@@ -37,6 +38,7 @@ def main() -> None:
         sys.exit("Uso: python -m scripts.transcribe_file <archivo .wav>")
 
     audio = read_wav(sys.argv[1])
+    load_saved_settings()
     client = FasterWhisperClient(whisper_settings)
 
     started = time.perf_counter()

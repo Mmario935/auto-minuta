@@ -1,6 +1,8 @@
 import asyncio
 import logging
 from collections import defaultdict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -9,7 +11,11 @@ from src.audio.vad import SpeechDetector, detect_speech
 from src.auth.schemas import User
 from src.exceptions import AppError
 from src.transcriptions.constants import TranscriptionStatus
-from src.transcriptions.exceptions import InvalidTranscriptionState, RecordingInProgress
+from src.transcriptions.exceptions import (
+    InvalidTranscriptionState,
+    RecordingInProgress,
+    SettingsBeingApplied,
+)
 from src.transcriptions.pipelines import PipelineFactory
 from src.transcriptions.pipelines.base import TranscriptionPipeline
 from src.transcriptions.schemas import (
@@ -56,6 +62,7 @@ class TranscriptionService:
         self._subscribers: dict[UUID, set[asyncio.Queue[StreamItem]]] = defaultdict(set)
         self._control_lock = asyncio.Lock()
         self._save_lock = asyncio.Lock()
+        self._reconfiguring = False
         self._background_tasks: set[asyncio.Task] = set()
 
     # --- Lectura ---
@@ -78,6 +85,9 @@ class TranscriptionService:
     async def start(
         self, user: User, source: AudioSource, transcriber: TranscriberInfo
     ) -> Transcription:
+        # Cargar un modelo puede tardar minutos (si hay que descargarlo): no se deja esperando.
+        if self._reconfiguring:
+            raise SettingsBeingApplied()
         async with self._control_lock:
             if self._active is not None:
                 raise RecordingInProgress()
@@ -145,6 +155,24 @@ class TranscriptionService:
     def active_source(self, transcription_id: UUID) -> AudioSource | None:
         """Fuente de audio de la grabación en curso, si es esa transcripción."""
         return self._source if self._is_active(transcription_id) else None
+
+    @asynccontextmanager
+    async def reconfiguring(self) -> AsyncIterator[None]:
+        """Mientras dura, no se puede grabar. Falla si ya hay una grabación en curso."""
+        if self._reconfiguring:
+            raise SettingsBeingApplied()
+        self._reconfiguring = True
+        try:
+            async with self._control_lock:
+                if self._active is not None:
+                    raise RecordingInProgress()
+                yield
+        finally:
+            self._reconfiguring = False
+
+    def use_pipeline_factory(self, pipeline_factory: PipelineFactory) -> None:
+        """Mecanismo de las próximas grabaciones. Solo dentro de `reconfiguring()`."""
+        self._pipeline_factory = pipeline_factory
 
     async def recover_interrupted(self) -> None:
         """Al arrancar, cierra las transcripciones que quedaron abiertas (p. ej. por un corte)."""
