@@ -14,8 +14,10 @@ from src.audio.utils import mix, to_mono
 
 logger = logging.getLogger(__name__)
 
-# soundcard avisa con un warning cada vez que hay una discontinuidad en el loopback.
-warnings.filterwarnings("ignore", category=sc.SoundcardRuntimeWarning)
+# En Windows, soundcard avisa con un warning cada vez que hay una discontinuidad en el loopback.
+# Esa clase no existe en sus versiones para Linux (PulseAudio/PipeWire) y macOS.
+if hasattr(sc, "SoundcardRuntimeWarning"):
+    warnings.filterwarnings("ignore", category=sc.SoundcardRuntimeWarning)
 
 # Si el loopback se adelanta al micrófono más de esto (en bloques), se descarta lo más antiguo.
 # Se compara contra la cola del micrófono: ambas crecen juntas mientras Whisper está ocupado.
